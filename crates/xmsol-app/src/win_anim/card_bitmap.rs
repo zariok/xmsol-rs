@@ -16,7 +16,7 @@ use egui::epaint::{
 use egui::layers::ShapeIdx;
 use egui::{Color32, ColorImage, Context, Id, LayerId, Order, Painter, Rect, pos2, vec2};
 
-use crate::theme::items::{FacesKind, Outline};
+use crate::theme::items::{BackSpec, FacesKind, Outline, VectorBack};
 use crate::theme::{CardFace, CardPainter};
 
 /// A card face at an exact pixel size.
@@ -123,6 +123,63 @@ impl CardBitmaps {
     }
 }
 
+impl CardBitmaps {
+    /// The card back at `size_px` physical pixels (what folded paper shows on its other side).
+    /// Must be called while a frame is being run, like [`CardBitmaps::face`].
+    pub fn back(
+        &mut self,
+        ctx: &Context,
+        cp: &CardPainter,
+        size_px: [u32; 2],
+        ppp: f32,
+    ) -> Arc<CardBitmap> {
+        let back = cp.resolved().back.clone();
+        let dark = ctx.theme() == egui::Theme::Dark;
+        let key = Key {
+            faces: format!("back:{}", back.id),
+            dark,
+            card: u8::MAX,
+            size: size_px,
+            ppp_milli: (ppp * 1000.0).round() as u32,
+        };
+        if let Some(b) = self.map.get(&key) {
+            return b.clone();
+        }
+        let rect = Rect::from_min_size(
+            pos2(0.0, 0.0),
+            vec2(size_px[0] as f32, size_px[1] as f32) / ppp,
+        );
+        let radius = cp.corner_radius(rect);
+        let vector = |v: &VectorBack| {
+            rasterize_with(ctx, size_px, ppp, |p| {
+                crate::theme::vector::draw_back(p, rect, v, radius)
+            })
+        };
+        let image = match &back.spec {
+            BackSpec::Image(src) => match src.decode() {
+                Ok(img) => {
+                    let full = Rect::from_min_size(
+                        pos2(0.0, 0.0),
+                        vec2(img.width() as f32, img.height() as f32),
+                    );
+                    slice_face(
+                        &img,
+                        full,
+                        size_px,
+                        (radius * ppp).round(),
+                        Some(Color32::from_rgb(70, 70, 70)),
+                    )
+                }
+                Err(_) => vector(&VectorBack::defaults(dark)),
+            },
+            BackSpec::Vector(v) => vector(v),
+        };
+        let b = Arc::new(CardBitmap { image });
+        self.map.insert(key, b.clone());
+        b
+    }
+}
+
 // ---- image themes ----------------------------------------------------------------------
 
 /// Coverage of a rounded rectangle at a pixel centre, and the signed distance (negative inside).
@@ -201,11 +258,23 @@ fn rasterize_vector(
     ppp: f32,
 ) -> ColorImage {
     let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(size[0] as f32, size[1] as f32) / ppp);
+    rasterize_with(ctx, size, ppp, |p| cp.paint_face(p, rect, card))
+}
+
+/// Run `draw` on an off-screen painter (points, origin at the image's top-left), capture the
+/// shapes and rasterise them.
+fn rasterize_with(
+    ctx: &Context,
+    size: [u32; 2],
+    ppp: f32,
+    draw: impl FnOnce(&Painter),
+) -> ColorImage {
+    let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(size[0] as f32, size[1] as f32) / ppp);
     let layer = LayerId::new(Order::Background, Id::unique("xmsol-card-raster"));
     let clip = rect.expand(64.0);
     let painter = Painter::new(ctx.clone(), layer, clip);
     let start = ctx.graphics_mut(|g| g.entry(layer).next_idx().0);
-    cp.paint_face(&painter, rect, card);
+    draw(&painter);
     let shapes: Vec<ClippedShape> = ctx.graphics_mut(|g| {
         let list = g.entry(layer);
         let shapes = list.all_entries().skip(start).cloned().collect();

@@ -191,16 +191,28 @@ impl XmsolApp {
                                     }
                                 });
                         });
-                        if let Some(info) = win_anim::find(&s.win_animation).or_else(|| {
-                            (s.win_animation == "random").then(|| &win_anim::WIN_ANIMATIONS[0])
-                        }) {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(tr.s(info.description_key, info.description))
-                                        .weak(),
-                                )
-                                .wrap(),
-                            );
+                        let about = match s.win_animation.as_str() {
+                            "random" => Some(tr.s(
+                                "app-win-random-desc",
+                                "plays one of the win animations, chosen at random for each win",
+                            )),
+                            id => win_anim::find(id)
+                                .map(|info| tr.s(info.description_key, info.description)),
+                        };
+                        if let Some(text) = about {
+                            ui.add(egui::Label::new(RichText::new(text).weak()).wrap());
+                        }
+                        if matches!(s.win_animation.as_str(), "butterflies" | "random") {
+                            ui.horizontal(|ui| {
+                                ui.label(tr.s("app-win-flight-time", "Butterfly flight time:"));
+                                ui.add(
+                                    egui::Slider::new(
+                                        &mut s.win_flight_seconds,
+                                        xmsol_store::WIN_FLIGHT_SECONDS_RANGE,
+                                    )
+                                    .suffix(" s"),
+                                );
+                            });
                         }
 
                         ui.separator();

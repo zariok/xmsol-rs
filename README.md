@@ -57,8 +57,9 @@ Everything the original does is still here:
   12 seconds instead of 39.
 - Clicks made during an autoplay chain wait and replay in order once it finishes, so the
   animation is never cut short.
-- **Win animation:** cards leap off the foundations, bounce along the board and leave
-  trails behind them.
+- **Win animations:** cards leap off the foundations, bounce along the board and leave
+  trails behind them; or each card folds itself, origami style, into a paper butterfly that
+  flutters around the board for a time you choose, then flies away.
 - Pulse and move speeds are adjustable in Options, and the effects can be switched off.
 
 ### More cards and themes

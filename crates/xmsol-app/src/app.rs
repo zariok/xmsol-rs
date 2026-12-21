@@ -788,6 +788,7 @@ impl XmsolApp {
             &self.painter,
             &mut self.win_bitmaps,
             self.session.board.number(),
+            win_anim::WinOptions::from_settings(&self.session.settings),
         );
         self.input.drag = None;
         self.input.reveal = None;

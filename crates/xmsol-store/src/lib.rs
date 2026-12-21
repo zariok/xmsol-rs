@@ -15,8 +15,9 @@ pub use profile::{
     FORMAT_NAME, GameRecord, PROFILE_VERSION, Profile, SavedGame, SavedMove, switch_profile,
 };
 pub use settings::{
-    AnimSetting, Animations, AutoplayHighlight, CardSpacing, LastGame, Settings, WindowSettings,
-    import_legacy_ini, parse_legacy_ini,
+    AnimSetting, Animations, AutoplayHighlight, CardSpacing, LastGame, Settings,
+    WIN_FLIGHT_SECONDS_DEFAULT, WIN_FLIGHT_SECONDS_RANGE, WindowSettings, import_legacy_ini,
+    parse_legacy_ini,
 };
 pub use stats::{
     AllStats, BestScore, GameStats, MAX_BEST, ScoreWeights, StatsConfig, Totals, calc_score,

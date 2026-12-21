@@ -8,9 +8,11 @@
 //! To add an animation: write a file next to `cascade.rs`, add its [`WinAnimInfo`] to
 //! [`WIN_ANIMATIONS`]. The `win_animation` setting is `random`, `none` or an animation id.
 
+pub mod butterfly;
 pub mod canvas;
 pub mod card_bitmap;
 pub mod cascade;
+pub mod origami;
 
 use std::sync::Arc;
 
@@ -56,6 +58,33 @@ pub struct WinSetup {
     pub seed: u32,
     /// The cards in launch order.
     pub cards: Vec<LaunchCard>,
+    /// The card back at the card size (the other side of folded paper).
+    pub back: Arc<CardBitmap>,
+    pub options: WinOptions,
+}
+
+/// User choices that animations may use.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WinOptions {
+    /// How long the butterflies fly around before leaving, in seconds.
+    pub flight_seconds: f32,
+}
+
+impl Default for WinOptions {
+    fn default() -> Self {
+        WinOptions {
+            flight_seconds: xmsol_store::WIN_FLIGHT_SECONDS_DEFAULT as f32,
+        }
+    }
+}
+
+impl WinOptions {
+    pub fn from_settings(s: &xmsol_store::Settings) -> WinOptions {
+        let r = xmsol_store::WIN_FLIGHT_SECONDS_RANGE;
+        WinOptions {
+            flight_seconds: s.win_flight_seconds.clamp(*r.start(), *r.end()) as f32,
+        }
+    }
 }
 
 /// What `paint` draws with.
@@ -87,7 +116,7 @@ pub struct WinAnimInfo {
     pub make: fn() -> Box<dyn WinAnimation>,
 }
 
-pub static WIN_ANIMATIONS: &[WinAnimInfo] = &[cascade::INFO];
+pub static WIN_ANIMATIONS: &[WinAnimInfo] = &[cascade::INFO, butterfly::INFO];
 
 pub fn find(id: &str) -> Option<&'static WinAnimInfo> {
     WIN_ANIMATIONS.iter().find(|a| a.id == id)
@@ -237,6 +266,7 @@ impl WinRunner {
         cp: &CardPainter,
         bitmaps: &mut CardBitmaps,
         seed: u32,
+        options: WinOptions,
     ) -> Option<WinRunner> {
         // The whole board: `fit_layout` may pack the piles into the top (`params.height`) and
         // leave the rest as `fan_room`, but the cards must bounce off the board's real bottom.
@@ -278,6 +308,7 @@ impl WinRunner {
         if cards.is_empty() {
             return None;
         }
+        let back = bitmaps.back(ctx, cp, card_px, geo.ppp);
         let mut anim = (info.make)();
         anim.start(WinSetup {
             canvas_px: canvas,
@@ -285,6 +316,8 @@ impl WinRunner {
             ppp: geo.ppp,
             seed,
             cards,
+            back,
+            options,
         });
         Some(WinRunner {
             anim,

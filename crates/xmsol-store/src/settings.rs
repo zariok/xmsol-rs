@@ -10,6 +10,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Default of [`Settings::win_flight_seconds`].
+pub const WIN_FLIGHT_SECONDS_DEFAULT: u32 = 12;
+/// Allowed range of [`Settings::win_flight_seconds`].
+pub const WIN_FLIGHT_SECONDS_RANGE: std::ops::RangeInclusive<u32> = 3..=60;
+
 /// Main window geometry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -192,6 +197,9 @@ pub struct Settings {
     pub toolbar: Option<Vec<String>>,
     /// Animation played when a game is won: `random`, `none` or an animation id.
     pub win_animation: String,
+    /// How long the origami butterflies flutter around before flying off, in seconds
+    /// ([`WIN_FLIGHT_SECONDS_RANGE`]).
+    pub win_flight_seconds: u32,
     /// Unfinished game to resume at startup, if any.
     pub last_game: Option<LastGame>,
 }
@@ -220,6 +228,7 @@ impl Default for Settings {
             theme_mode: "theme".to_string(),
             toolbar: None,
             win_animation: "random".to_string(),
+            win_flight_seconds: WIN_FLIGHT_SECONDS_DEFAULT,
             last_game: None,
         }
     }
@@ -387,6 +396,20 @@ pub fn import_legacy_ini(path: impl AsRef<Path>) -> Result<Settings> {
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn win_flight_seconds_defaults_and_round_trips() {
+        // settings saved before the option existed
+        let old = Settings::from_toml("win_animation = \"butterflies\"\n").unwrap();
+        assert_eq!(old.win_flight_seconds, WIN_FLIGHT_SECONDS_DEFAULT);
+        assert!(WIN_FLIGHT_SECONDS_RANGE.contains(&WIN_FLIGHT_SECONDS_DEFAULT));
+        let s = Settings {
+            win_flight_seconds: 30,
+            ..Settings::default()
+        };
+        let back = Settings::from_toml(&s.to_toml().unwrap()).unwrap();
+        assert_eq!(back.win_flight_seconds, 30);
+    }
 
     #[test]
     fn default_roundtrip() {

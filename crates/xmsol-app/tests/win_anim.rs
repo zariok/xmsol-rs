@@ -9,7 +9,7 @@ use xmsol_app::theme::{CardFace, CardPainter, Suit, ThemeLibrary, ThemeSelection
 use xmsol_app::win_anim::card_bitmap::{CardBitmap, CardBitmaps};
 use xmsol_app::win_anim::cascade::{Cascade, SIDE_BOUNCE_ZONE, TOTAL_CAP, total_cap};
 use xmsol_app::win_anim::{
-    AnimState, FIXED_DT, LaunchCard, WIN_ANIMATIONS, WinAnimation, WinRunner, WinSetup,
+    AnimState, FIXED_DT, LaunchCard, WIN_ANIMATIONS, WinAnimation, WinOptions, WinRunner, WinSetup,
     demo_display,
 };
 use xmsol_core::Board;
@@ -37,6 +37,8 @@ fn setup(n: usize, canvas: [usize; 2], card: [u32; 2], seed: u32) -> WinSetup {
                 ind: i / 4,
             })
             .collect(),
+        back: solid(card[0] as usize, card[1] as usize),
+        options: WinOptions::default(),
     }
 }
 
@@ -329,6 +331,7 @@ fn runner_launches_from_the_foundations_and_hides_launched_cards() {
             &cp,
             &mut bm,
             77,
+            WinOptions::default(),
         )
         .expect("runner")
     });
@@ -522,4 +525,42 @@ fn solid_shade(w: usize, h: usize, shade: u8) -> Arc<CardBitmap> {
         img[(w - 1, y)] = Color32::BLACK;
     }
     Arc::new(CardBitmap { image: img })
+}
+
+#[test]
+fn card_backs_are_the_theme_back_with_round_corners() {
+    for theme in [
+        "default",
+        "vector-light",
+        "vector-dark",
+        "classic",
+        "classic-small",
+    ] {
+        let ctx = Context::default();
+        let cp = painter_for(&ctx, theme);
+        let mut bm = CardBitmaps::new();
+        let b = frame(&ctx, || bm.back(&ctx, &cp, [90, 126], 1.0));
+        assert_eq!(b.size(), [90, 126], "{theme}");
+        let px = |x: usize, y: usize| b.image.pixels()[y * 90 + x];
+        assert_eq!(px(0, 0).a(), 0, "{theme}: corner should be clear");
+        let mid = px(45, 63);
+        assert_eq!(mid.a(), 255, "{theme}");
+        // a back is not the plain white of a face
+        assert!(
+            !(mid.r() > 200 && mid.g() > 200 && mid.b() > 200),
+            "{theme}: back looks blank {mid:?}"
+        );
+        if let Ok(dir) = std::env::var("XMSOL_RENDER_DIR") {
+            let [w, h] = b.size();
+            let raw: Vec<u8> = b.image.pixels().iter().flat_map(|c| c.to_array()).collect();
+            image::save_buffer(
+                format!("{dir}/back-{theme}.png"),
+                &raw,
+                w as u32,
+                h as u32,
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
+        }
+    }
 }
