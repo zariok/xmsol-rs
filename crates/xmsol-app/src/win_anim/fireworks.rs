@@ -1,6 +1,6 @@
 //! Fireworks: the board darkens like a night sky and the cards are fired as shells. Each card
-//! drops from its pile to a launch spot along the bottom of the board, then climbs slowly,
-//! shedding sparks off its sides, and bursts into the shape of its suit: outlined, filled, in
+//! drops from its pile to a launch spot along the bottom of the board, then climbs slowly
+//! with sparks pouring from its bottom edge like a rocket's tail, and bursts into the shape of its suit: outlined, filled, in
 //! nested rings, as streaking chrysanthemum stars, drooping willow, crackle or crossette, in
 //! one colour, alternating colours, a colour change or a rainbow. The card itself breaks into
 //! tumbling pieces.
@@ -63,8 +63,8 @@ pub const SKY: Rect = Rect {
 /// Slowing of the sparks (1/s), and their fall (shares of the board's shorter side per s²).
 const DRAG: f32 = 1.6;
 const GRAVITY: f32 = 0.3;
-/// Sparks a climbing card sheds per second.
-const TRAIL_RATE: f32 = 90.0;
+/// Sparks a climbing card pours out of its bottom edge per second.
+const TRAIL_RATE: f32 = 130.0;
 /// How dark the sky gets (alpha over the board), and how fast it darkens and clears.
 const NIGHT: f32 = 215.0;
 const DUSK: f32 = 0.9;
@@ -1155,7 +1155,7 @@ impl WinAnimation for Fireworks {
         let (canvas, card) = self.sizes();
         let short = canvas[0].min(canvas[1]);
         let mut to_burst = Vec::new();
-        // (centre, velocity, side direction, half width, half height)
+        // (centre, velocity, the card's downward axis, half width, half height)
         let mut shed = Vec::new();
         for (i, r) in self.rockets.iter_mut().enumerate() {
             let t = self.time - r.slot.launch;
@@ -1185,17 +1185,16 @@ impl WinAnimation for Fireworks {
                 to_burst.push(i);
                 continue;
             }
-            // sparks shed off both sides of the climbing card
+            // sparks pour from the bottom edge of the climbing card, like a rocket's tail
             r.trail_due += TRAIL_RATE * dt;
             let vel = [(r.pos[0] - prev[0]) / dt, (r.pos[1] - prev[1]) / dt];
-            let speed = vel[0].hypot(vel[1]).max(1e-3);
-            let side = [-vel[1] / speed, vel[0] / speed];
+            let (sa, ca) = r.angle.sin_cos();
             while r.trail_due >= 1.0 {
                 r.trail_due -= 1.0;
                 shed.push((
                     r.pos,
                     vel,
-                    side,
+                    [-sa, ca],
                     card[0] * r.scale * 0.5,
                     card[1] * r.scale * 0.5,
                 ));
@@ -1204,29 +1203,29 @@ impl WinAnimation for Fireworks {
         if !shed.is_empty() {
             let mut rng = self.rng.take().expect("started");
             let mut new = Vec::with_capacity(shed.len());
-            for (pos, vel, side, hw, hh) in shed {
-                let s = if rng.unit() < 0.5 { 1.0 } else { -1.0 };
-                let along = rng.range(-1.0, 1.0) * hh;
-                let speed = vel[0].hypot(vel[1]).max(1e-3);
-                let fwd = [vel[0] / speed, vel[1] / speed];
-                let out = rng.range(0.22, 0.42) * short;
+            for (pos, vel, down, hw, hh) in shed {
+                let across = [down[1], -down[0]];
+                // from the middle of the bottom edge, in a narrow cone
+                let x = rng.range(-0.35, 0.35) * hw;
+                let out = rng.range(0.25, 0.5) * short;
+                let fan = rng.range(-0.12, 0.12) * short;
                 new.push(Spark {
                     pos: [
-                        pos[0] + side[0] * s * hw + fwd[0] * along,
-                        pos[1] + side[1] * s * hw + fwd[1] * along,
+                        pos[0] + down[0] * hh + across[0] * x,
+                        pos[1] + down[1] * hh + across[1] * x,
                     ],
                     vel: [
-                        side[0] * s * out - fwd[0] * speed * 0.15,
-                        side[1] * s * out - fwd[1] * speed * 0.15,
+                        down[0] * out + across[0] * fan + vel[0] * 0.2,
+                        down[1] * out + across[1] * fan + vel[1] * 0.2,
                     ],
                     age: 0.0,
-                    life: rng.range(0.6, 1.1),
+                    life: rng.range(0.35, 0.8),
                     size: (0.022 * short).max(6.0),
-                    color: [255, 238, 190],
-                    fade_to: [255, 140, 40],
+                    color: [255, 245, 215],
+                    fade_to: [255, 130, 30],
                     drag: 2.6,
                     gravity: GRAVITY * short * 1.2,
-                    streak: 0.04,
+                    streak: 0.06,
                     kind: Kind::Glitter,
                     id: 0,
                 });

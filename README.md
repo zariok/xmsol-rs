@@ -60,7 +60,7 @@ Everything the original does is still here:
 - **Win animations:** cards leap off the foundations, bounce along the board and leave
   trails behind them; or each card folds itself, origami style, into a paper butterfly that
   flutters around the board for a time you choose, then flies away; or a fireworks show at
-  night, where each card climbs into the sky shedding sparks and bursts into the shape of its
+  night, where each card climbs into the sky on a tail of sparks and bursts into the shape of its
   suit, building up to a grand finale.
 - Pulse and move speeds are adjustable in Options, and the effects can be switched off.
 
