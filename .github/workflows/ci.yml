@@ -23,4 +23,10 @@ jobs:
           cargo build --release -p xmsol-app --locked
           exe=target/release/xmsol-app; [ -f "$exe.exe" ] && exe="$exe.exe"
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a true 2>/dev/null || true; fi
-          "$exe" --bogus 2>&1 | grep -q "unknown argument"
+          status=0
+          output=$("$exe" --bogus 2>&1) || status=$?
+          [ "$status" -eq 2 ] || { printf 'expected exit status 2, got %s\n' "$status"; exit 1; }
+          case "$output" in
+            *"unknown argument"*) ;;
+            *) printf 'missing unknown-argument diagnostic:\n%s\n' "$output"; exit 1 ;;
+          esac
