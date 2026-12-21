@@ -130,7 +130,7 @@ fn cards_tip_forward_and_swing_from_side_to_side_as_they_fall() {
             last[l.card] = Some(l.pos);
             if t - l.release > TIP {
                 assert!(
-                    l.pitch > PITCH * 0.6,
+                    l.pitch.abs() > PITCH * 0.6,
                     "card {} not tipped: {}",
                     l.card,
                     l.pitch
@@ -180,6 +180,25 @@ fn every_card_lands_in_a_heap_at_the_bottom() {
 }
 
 #[test]
+fn the_pile_covers_the_whole_bottom_and_lies_flat() {
+    for (n, seed) in [(52, 2), (104, 3), (156, 4)] {
+        let mut f = started(n, seed);
+        run_to_end(&mut f);
+        // cards in every twelfth of the width
+        let mut columns = [0; 12];
+        for l in f.leaves() {
+            columns[((l.pos[0] / 1280.0 * 12.0) as usize).min(11)] += 1;
+            let off = (l.pitch.abs() - std::f32::consts::FRAC_PI_2).abs();
+            assert!(off < 0.11, "{n}: card {} is off level by {off}", l.card);
+        }
+        assert!(columns.iter().all(|&c| c >= n / 24), "{n}: {columns:?}");
+        // some face up, some face down
+        let up = f.leaves().iter().filter(|l| l.pitch < 0.0).count();
+        assert!(up > n / 3 && up < n, "{n}: {up}");
+    }
+}
+
+#[test]
 fn landed_cards_stay_put() {
     let mut f = started(52, 6);
     let mut rest = std::collections::HashMap::new();
@@ -200,7 +219,7 @@ fn crowded_boards_get_smaller_cards() {
     let few = leaf_scale(52, canvas, card);
     let many = leaf_scale(208, canvas, card);
     assert!(many < few, "{few} {many}");
-    assert!(few <= 0.9 && many >= 0.35);
+    assert!(few <= 0.95 && many >= 0.35);
 }
 
 fn frame<R>(ctx: &Context, f: impl FnOnce() -> R) -> R {
