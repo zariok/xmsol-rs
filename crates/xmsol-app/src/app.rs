@@ -8,6 +8,7 @@ use std::time::Duration;
 use egui::{CursorIcon, Frame, PointerButton, Pos2, Sense};
 use xmsol_core::Event;
 use xmsol_store::Settings;
+use xmsol_store::WinGrade;
 
 use crate::action_map::{self, Drag, Press};
 use crate::anim::{AnimConfig, Animator};
@@ -19,6 +20,7 @@ use crate::session::{Session, ThemeMode};
 use crate::strings::Tr;
 use crate::theme::bundled::DEFAULT_THEME;
 use crate::theme::{CardPainter, ItemKind, ThemeLibrary, ThemePreference, ThemeSelection};
+use crate::win_anim::burst::GoldBurst;
 use crate::win_anim::card_bitmap::CardBitmaps;
 use crate::win_anim::{self, WinRunner};
 
@@ -84,6 +86,12 @@ pub struct XmsolApp {
     board_rect: egui::Rect,
     /// The win animation being played over the board.
     win: Option<WinRunner>,
+    /// The won table, for playing a show again, and the show played last.
+    win_table: Option<(crate::display::Display, Option<&'static str>)>,
+    /// The prompt's contents while a show is played again.
+    win_held: Option<crate::dialogs::WinInfo>,
+    /// The gold burst behind the prompt and when it began.
+    gold: Option<(GoldBurst, f64)>,
     win_bitmaps: CardBitmaps,
     win_last_now: f64,
     win_started: f64,
@@ -205,6 +213,9 @@ impl XmsolApp {
             window: None,
             board_rect: egui::Rect::NOTHING,
             win: None,
+            win_table: None,
+            win_held: None,
+            gold: None,
             win_bitmaps: CardBitmaps::new(),
             win_last_now: 0.0,
             win_started: 0.0,
@@ -742,26 +753,128 @@ impl XmsolApp {
 
     fn show_win_dialog(&mut self) {
         let b = &self.session.board;
-        self.dialogs.win = Some(crate::dialogs::WinInfo {
+        let info = self.win_held.take().unwrap_or(crate::dialogs::WinInfo {
             score: b.score(),
             time: b.playtime(),
             moves: b.moves(),
+            report: None,
+            opened: None,
         });
+        self.open_win_prompt(info);
+    }
+
+    /// Show the prompt, with a gold burst behind it for a record or a grand win.
+    pub(crate) fn open_win_prompt(&mut self, info: crate::dialogs::WinInfo) {
+        let shine = info
+            .report
+            .as_ref()
+            .map(|r| (r.record(), r.grade() == WinGrade::Grand));
+        self.gold = match shine {
+            Some((record, grand)) if (record || grand) && !self.anims_off() => {
+                let big = grand && self.session.settings.win_scale_show;
+                let burst = GoldBurst::new(self.session.board.number(), big);
+                Some((burst, self.now))
+            }
+            _ => None,
+        };
+        self.dialogs.win = Some(info);
+    }
+
+    fn anims_off(&self) -> bool {
+        let a = &self.session.settings.animations;
+        ![a.right_click, a.autoplay, a.undo, a.stock]
+            .iter()
+            .any(|s| s.enabled)
+    }
+
+    fn paint_gold(&mut self, ctx: &egui::Context) {
+        if self.dialogs.win.is_none() {
+            self.gold = None;
+        }
+        let Some((burst, began)) = &mut self.gold else {
+            return;
+        };
+        // pictures show it half way
+        let age = if self.shot.is_some() {
+            0.8
+        } else {
+            (self.now - *began) as f32
+        };
+        if age > burst.length() {
+            self.gold = None;
+            return;
+        }
+        let ppp = ctx.pixels_per_point();
+        let rect = self.board_rect;
+        let painter = ctx
+            .layer_painter(egui::LayerId::background())
+            .with_clip_rect(rect);
+        let env = win_anim::PaintEnv {
+            ctx,
+            cp: &self.painter,
+            origin: rect.min,
+            ppp,
+        };
+        burst.paint(
+            &painter,
+            &env,
+            [rect.width() * ppp, rect.height() * ppp],
+            age,
+        );
+        ctx.request_repaint();
+    }
+
+    /// Can a show be played from the prompt?
+    pub(crate) fn can_replay(&self) -> bool {
+        self.win_table.is_some()
+    }
+
+    /// The show that was played last.
+    pub(crate) fn last_show(&self) -> Option<&'static win_anim::WinAnimInfo> {
+        self.win_table
+            .as_ref()
+            .and_then(|(_, id)| *id)
+            .and_then(win_anim::find)
+    }
+
+    /// Play a show from the win prompt; the prompt comes back when it is over.
+    pub fn replay_win(&mut self, ctx: &egui::Context, id: &str) {
+        let (Some(info), Some((table, _))) = (win_anim::find(id), self.win_table.clone()) else {
+            return;
+        };
+        self.win_held = self.dialogs.win.take();
+        self.gold = None;
+        if self.start_win_runner(ctx, info, table) {
+            if self.demo_live.is_some() {
+                self.demo_live = Some(id.to_owned());
+            }
+            ctx.request_repaint();
+        } else {
+            self.dialogs.win = self.win_held.take();
+        }
     }
 
     /// The game was won and the last move has finished: play the chosen win animation, or go
     /// straight to the prompt.
     fn begin_win(&mut self, ctx: &egui::Context) {
-        let a = &self.session.settings.animations;
-        let anims_off = ![a.right_click, a.autoplay, a.undo, a.stock]
-            .iter()
-            .any(|s| s.enabled);
-        let info = if anims_off || self.shot.is_some() {
+        let unlocks = self.session.unlocks();
+        let b = &self.session.board;
+        // held back until the show is over
+        self.win_held = Some(crate::dialogs::WinInfo {
+            score: b.score(),
+            time: b.playtime(),
+            moves: b.moves(),
+            report: self.session.last_win.clone(),
+            opened: unlocks.just_opened(),
+        });
+        self.win_table = Some((self.anim.display().clone(), None));
+        let info = if self.anims_off() || self.shot.is_some() {
             None
         } else {
             win_anim::choose(
                 &self.session.settings.win_animation,
                 self.session.board.number(),
+                unlocks,
             )
         };
         if let Some(info) = info
@@ -783,6 +896,13 @@ impl XmsolApp {
         }
         let ppp = ctx.pixels_per_point();
         let geo = self.geometry(self.board_rect, ppp);
+        let mut options = win_anim::WinOptions::from_settings(&self.session.settings);
+        let report = self.win_held.as_ref().and_then(|w| w.report.as_ref());
+        if let Some(r) = report
+            && self.session.settings.win_scale_show
+        {
+            options = options.graded(r.grade());
+        }
         let runner = WinRunner::new(
             info,
             &display,
@@ -792,8 +912,9 @@ impl XmsolApp {
             &self.painter,
             &mut self.win_bitmaps,
             self.session.board.number(),
-            win_anim::WinOptions::from_settings(&self.session.settings),
+            options,
         );
+        self.win_table = Some((display, Some(info.id)));
         self.input.drag = None;
         self.input.reveal = None;
         self.win_started = self.now;
@@ -857,6 +978,13 @@ impl XmsolApp {
         }
         if self.win_demo.is_none() && !self.demo_frozen {
             w.advance(dt);
+        }
+        if skip {
+            // the key that skips the show must not press a button of the prompt as well
+            ctx.input_mut(|i| {
+                i.events
+                    .retain(|e| !matches!(e, egui::Event::Key { pressed: true, .. }));
+            });
         }
         if skip || resized {
             self.win = None;
@@ -981,6 +1109,7 @@ impl XmsolApp {
             .frame(Frame::NONE)
             .show(ui, |ui| self.board_ui(ui));
 
+        self.paint_gold(&ctx);
         self.show_dialogs(&ctx);
         self.screenshot_step(&ctx);
     }
@@ -1032,6 +1161,15 @@ impl XmsolApp {
     /// Is a win animation playing (or showing its last picture)?
     pub fn win_animation_active(&self) -> bool {
         self.win.is_some()
+    }
+
+    /// The id of the show that is playing.
+    pub fn win_show(&self) -> Option<&'static str> {
+        self.win.as_ref().map(WinRunner::id)
+    }
+
+    pub fn gold_burst_active(&self) -> bool {
+        self.gold.is_some()
     }
 
     pub fn win_prompt_open(&self) -> bool {

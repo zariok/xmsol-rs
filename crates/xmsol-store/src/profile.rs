@@ -408,6 +408,11 @@ impl Profile {
             .unwrap_or_default()
     }
 
+    /// What the last game of the log achieved, if it was won.
+    pub fn win_report(&self, cfg: &StatsConfig) -> Option<crate::wins::WinReport> {
+        crate::wins::win_report(&self.log, cfg)
+    }
+
     /// Top-10 scores of one game (`bestScores`).
     pub fn best_scores(&self, game: &str, cfg: &StatsConfig) -> Vec<BestScore> {
         compute_best(game, &self.log, cfg)

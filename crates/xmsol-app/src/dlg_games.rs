@@ -324,6 +324,7 @@ impl XmsolApp {
             .and_then(|p| p.file_stem())
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let (streak, longest) = xmsol_store::streaks(&self.session.profile.log);
         let mut open = true;
         let tr = &self.tr;
         centered(
@@ -363,6 +364,14 @@ impl XmsolApp {
                     for (id, default, v) in rows {
                         ui.label(tr.id_or(id, default));
                         ui.label(RichText::new(v).strong());
+                        ui.end_row();
+                    }
+                    for (key, default, v) in [
+                        ("app-streak-now", "Current winning streak", streak),
+                        ("app-streak-best", "Longest winning streak", longest),
+                    ] {
+                        ui.label(tr.s(key, default));
+                        ui.label(RichText::new(v.to_string()).strong());
                         ui.end_row();
                     }
                 });

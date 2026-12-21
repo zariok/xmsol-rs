@@ -10,7 +10,7 @@ use xmsol_core::score::{GameStatRec, ScoreParams};
 use xmsol_core::{Board, Event};
 use xmsol_store::{
     AllStats, GameRecord, LastGame, Profile, SavedGame, SavedMove, Settings, StatsConfig,
-    switch_profile,
+    WinReport, switch_profile,
 };
 
 /// The bundled rules (the original's `rules/standard.xml`).
@@ -170,6 +170,8 @@ pub struct Session {
     pub board: Board,
     /// Problems worth showing to the user (bad files...), oldest first.
     pub warnings: Vec<String>,
+    /// What the last win achieved.
+    pub last_win: Option<WinReport>,
     /// False for throw-away sessions (screenshots, tests): nothing is written at exit.
     pub persist: bool,
 }
@@ -230,6 +232,7 @@ impl Session {
             games,
             board,
             warnings,
+            last_win: None,
             persist,
         };
         s.apply_options();
@@ -382,6 +385,11 @@ impl Session {
         if let Err(e) = self.profile.record_game(rec) {
             self.warn(e);
         }
+        let cards = |name: &str| self.game_named(name).map(|g| g.card_count());
+        let report = self
+            .profile
+            .win_report(&StatsConfig::new(self.settings.scoring, &cards));
+        self.last_win = report;
         if let Err(e) = self.profile.delete_position(&game, seed) {
             self.warn(e);
         }
@@ -538,6 +546,14 @@ impl Session {
         let cards = |name: &str| self.game_named(name).map(|g| g.card_count());
         let cfg = StatsConfig::new(self.settings.scoring, &cards);
         self.profile.best_scores(game, &cfg)
+    }
+
+    /// The win animations open to the player.
+    pub fn unlocks(&self) -> crate::win_anim::Unlocks {
+        crate::win_anim::Unlocks {
+            wins: xmsol_store::total_wins(&self.profile.log),
+            all: self.settings.win_unlock_all,
+        }
     }
 
     pub fn stats(&self) -> AllStats {

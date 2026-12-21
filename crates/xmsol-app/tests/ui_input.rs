@@ -378,6 +378,119 @@ fn win_animation_none_goes_straight_to_the_prompt() {
     assert!(!h.app.win_animation_active());
 }
 
+impl Harness {
+    fn wait(&mut self, frames: usize) {
+        for _ in 0..frames {
+            self.time += 0.05;
+            self.frame(vec![]);
+        }
+    }
+
+    /// Press and release a key (egui takes a second press without a release for a repeat).
+    fn tap(&mut self, key: egui::Key) {
+        self.wait(10);
+        for pressed in [true, false] {
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        self.wait(2);
+    }
+
+    fn skip_show(&mut self) {
+        self.tap(egui::Key::Space);
+    }
+}
+
+#[test]
+fn a_show_can_be_played_again_from_the_prompt() {
+    let mut h = aces_app("cascade");
+    let ctx = h.ctx.clone();
+    h.app.command(&ctx, Command::FastForward);
+    while !h.app.win_animation_active() {
+        h.wait(1);
+    }
+    h.skip_show();
+    assert!(h.app.win_prompt_open());
+    let wins = h.app.session().profile.log.len();
+    for id in ["cascade", "galaxy"] {
+        h.app.replay_win(&ctx, id);
+        h.wait(5);
+        assert!(h.app.win_animation_active() && !h.app.win_prompt_open());
+        h.skip_show();
+        assert!(h.app.win_prompt_open(), "the prompt comes back after {id}");
+    }
+    // watching again is not winning again
+    assert_eq!(h.app.session().profile.log.len(), wins);
+    // a real ending, with the show left to finish
+    h.app.replay_win(&ctx, "leaves");
+    for _ in 0..2000 {
+        h.wait(1);
+        if h.app.win_prompt_open() {
+            break;
+        }
+    }
+    assert!(h.app.win_prompt_open() && h.app.win_animation_active());
+}
+
+#[test]
+fn the_key_that_skips_a_show_does_not_deal_a_new_game() {
+    for key in [egui::Key::Enter, egui::Key::Space] {
+        let mut h = aces_app("cascade");
+        let ctx = h.ctx.clone();
+        h.app.command(&ctx, Command::FastForward);
+        while !h.app.win_animation_active() {
+            h.wait(1);
+        }
+        h.tap(key);
+        assert!(h.app.win_prompt_open(), "{key:?}");
+        assert!(h.app.session().board.is_finished());
+        // also when the prompt had the focus before
+        h.app.replay_win(&ctx, "leaves");
+        h.tap(key);
+        assert!(h.app.win_prompt_open(), "{key:?} after a replay");
+        // the next press deals
+        h.tap(key);
+        assert!(!h.app.win_prompt_open(), "{key:?}");
+    }
+}
+
+#[test]
+fn a_win_is_reported_and_opens_animations() {
+    use xmsol_store::GameRecord;
+    let mut h = aces_app("random");
+    for _ in 0..4 {
+        let r = GameRecord {
+            won: true,
+            time: 500,
+            moves: 500,
+            ..GameRecord::new("Aces", 1)
+        };
+        h.app.session_mut().profile.record_game(r).unwrap();
+    }
+    assert_eq!(h.app.session().unlocks().next().unwrap().id, "dominoes");
+    let ctx = h.ctx.clone();
+    h.app.command(&ctx, Command::FastForward);
+    h.wait(60);
+    let r = h.app.session().last_win.clone().unwrap();
+    assert_eq!((r.total_wins, r.streak, r.best_streak), (5, 5, true));
+    assert_eq!((r.best_time, r.best_moves), (Some(500), Some(500)));
+    // the fifth win opens the domino run and plays it
+    assert_eq!(
+        h.app.session().unlocks().just_opened().unwrap().id,
+        "dominoes"
+    );
+    assert_eq!(h.app.win_show(), Some("dominoes"));
+    h.skip_show();
+    assert!(h.app.win_prompt_open() && h.app.gold_burst_active());
+    h.wait(200);
+    assert!(!h.app.gold_burst_active(), "it ends by itself");
+}
+
 #[test]
 fn autoplay_cards_pulse_then_move_one_at_a_time_speeding_up_along_a_chain() {
     use xmsol_core::rules::legacy::c::{CELL_FOUNDATION, CELL_STOCK};

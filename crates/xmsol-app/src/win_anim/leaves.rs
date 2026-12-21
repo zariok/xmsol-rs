@@ -23,6 +23,7 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     description_key: "app-win-leaves-desc",
     description: "the cards let go one by one and drift down like leaves, swinging from side to \
                   side, and settle into a heap at the bottom of the board",
+    wins: 0,
     make,
 };
 

@@ -63,6 +63,11 @@ Everything the original does is still here:
   night, where each card climbs into the sky on a tail of sparks and bursts into the shape of its
   suit, building up to a grand finale; or the cards drift down like falling leaves, swinging
   and spinning, and land nearly flat in a loose pile at the bottom of the board.
+- **Six more to win:** a domino run, a house of cards, a card magician, a galaxy of cards, a flock of
+  paper cranes and a squadron of paper planes open one by one as you win games (or all at once,
+  in Options). Any of them can be played again from the win prompt.
+- **Records and streaks:** the win prompt tells you about a best time, fewest moves, best score
+  or winning streak, with a burst of gold for records; special wins get a longer show.
 - Pulse and move speeds are adjustable in Options, and the effects can be switched off.
 
 ### More cards and themes

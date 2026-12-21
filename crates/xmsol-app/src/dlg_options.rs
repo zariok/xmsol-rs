@@ -44,6 +44,7 @@ impl XmsolApp {
         let current_mode = self.session.theme_mode();
         let current_lang = tr.language().to_owned();
         let langs = tr.languages();
+        let unlocks = self.session.unlocks();
         let s = &mut self.session.settings;
         let mut changed = false;
         centered(Window::new(clean(tr.id(20))), ctx)
@@ -185,9 +186,25 @@ impl XmsolApp {
                                         .into_iter()
                                         .chain(win_anim::WIN_ANIMATIONS.iter().map(|a| a.id));
                                     for id in ids {
-                                        if ui.selectable_label(cur == id, name_of(id)).clicked() {
-                                            s.win_animation = id.to_owned();
-                                        }
+                                        let locked =
+                                            win_anim::find(id).filter(|a| !unlocks.open(a));
+                                        let label = match locked {
+                                            Some(a) => format!(
+                                                "{} ({} {})",
+                                                name_of(id),
+                                                tr.s(
+                                                    "app-win-opens-at",
+                                                    "opens at this many wins:"
+                                                ),
+                                                a.wins
+                                            ),
+                                            None => name_of(id),
+                                        };
+                                        ui.add_enabled_ui(locked.is_none(), |ui| {
+                                            if ui.selectable_label(cur == id, label).clicked() {
+                                                s.win_animation = id.to_owned();
+                                            }
+                                        });
                                     }
                                 });
                         });
@@ -202,9 +219,30 @@ impl XmsolApp {
                         if let Some(text) = about {
                             ui.add(egui::Label::new(RichText::new(text).weak()).wrap());
                         }
-                        if matches!(s.win_animation.as_str(), "butterflies" | "random") {
+                        if let Some(a) = unlocks.next() {
+                            let text = format!(
+                                "{} {} ({} / {})",
+                                tr.s("app-win-next", "Next to open:"),
+                                tr.s(a.name_key, a.name),
+                                unlocks.wins,
+                                a.wins
+                            );
+                            ui.label(RichText::new(text).weak());
+                        }
+                        ui.checkbox(
+                            &mut s.win_unlock_all,
+                            tr.s("app-win-unlock-all", "Open all win animations now"),
+                        );
+                        ui.checkbox(
+                            &mut s.win_scale_show,
+                            tr.s("app-win-scale", "Longer shows for special wins"),
+                        );
+                        if matches!(
+                            s.win_animation.as_str(),
+                            "butterflies" | "cranes" | "planes" | "random"
+                        ) {
                             ui.horizontal(|ui| {
-                                ui.label(tr.s("app-win-flight-time", "Butterfly flight time:"));
+                                ui.label(tr.s("app-win-flight-time", "Flight time:"));
                                 ui.add(
                                     egui::Slider::new(
                                         &mut s.win_flight_seconds,

@@ -11,7 +11,8 @@ use xmsol_app::win_anim::fireworks::{
     suit_outline,
 };
 use xmsol_app::win_anim::{
-    AnimState, FIXED_DT, LaunchCard, PaintEnv, Rng, WinAnimation, WinOptions, WinSetup, choose,
+    AnimState, FIXED_DT, LaunchCard, PaintEnv, Rng, Unlocks, WinAnimation, WinOptions, WinSetup,
+    choose,
 };
 
 fn solid(w: usize, h: usize, c: Color32) -> Arc<CardBitmap> {
@@ -48,6 +49,7 @@ fn setup(n: usize, canvas: [usize; 2], card: [u32; 2], seed: u32, flight: f32) -
         ),
         options: WinOptions {
             flight_seconds: flight,
+            ..WinOptions::default()
         },
     }
 }
@@ -69,7 +71,10 @@ fn run_to_end(f: &mut Fireworks) -> f32 {
 
 #[test]
 fn is_offered_as_a_win_animation() {
-    assert_eq!(choose("fireworks", 1).unwrap().id, "fireworks");
+    assert_eq!(
+        choose("fireworks", 1, Unlocks::ALL).unwrap().id,
+        "fireworks"
+    );
 }
 
 #[test]

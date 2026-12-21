@@ -31,6 +31,7 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     description_key: "app-win-fireworks-desc",
     description: "the board turns to night and the cards are fired into the sky, bursting into \
                   their suits in every colour, faster and faster up to a grand finale",
+    wins: 0,
     make,
 };
 
@@ -656,7 +657,7 @@ fn stem_path() -> Vec<[f32; 2]> {
 }
 
 /// The suit's outline as runs of points.
-fn outline_runs(suit: Suit) -> Vec<Vec<[f32; 2]>> {
+pub(super) fn outline_runs(suit: Suit) -> Vec<Vec<[f32; 2]>> {
     const N: usize = 240;
     let loop_of = |f: &dyn Fn(f32) -> [f32; 2]| {
         let mut v: Vec<[f32; 2]> = (0..N).map(|i| f(i as f32 / N as f32 * TAU)).collect();
@@ -1438,7 +1439,7 @@ fn star(
 }
 
 /// A soft round dot: a bright core in a wide, faint halo.
-fn glow_image(n: usize) -> ColorImage {
+pub(super) fn glow_image(n: usize) -> ColorImage {
     let mut px = Vec::with_capacity(n * n);
     for y in 0..n {
         for x in 0..n {

@@ -8,7 +8,7 @@ use xmsol_app::theme::{CardFace, CardPainter, Suit, ThemeLibrary, ThemeSelection
 use xmsol_app::win_anim::butterfly::{Butterflies, EXIT_SPREAD, FOLD, LIFT, Stage, flight_scale};
 use xmsol_app::win_anim::card_bitmap::CardBitmap;
 use xmsol_app::win_anim::{
-    AnimState, FIXED_DT, LaunchCard, PaintEnv, WinAnimation, WinOptions, WinSetup, choose,
+    AnimState, FIXED_DT, LaunchCard, PaintEnv, Unlocks, WinAnimation, WinOptions, WinSetup, choose,
 };
 
 fn solid(w: usize, h: usize, c: Color32) -> Arc<CardBitmap> {
@@ -45,6 +45,7 @@ fn setup(n: usize, canvas: [usize; 2], card: [u32; 2], seed: u32, flight: f32) -
         ),
         options: WinOptions {
             flight_seconds: flight,
+            ..WinOptions::default()
         },
     }
 }
@@ -66,7 +67,10 @@ fn run_to_end(b: &mut Butterflies) -> f32 {
 
 #[test]
 fn is_offered_as_a_win_animation() {
-    assert_eq!(choose("butterflies", 1).unwrap().id, "butterflies");
+    assert_eq!(
+        choose("butterflies", 1, Unlocks::ALL).unwrap().id,
+        "butterflies"
+    );
 }
 
 #[test]
