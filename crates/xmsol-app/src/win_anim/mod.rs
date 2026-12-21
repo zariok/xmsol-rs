@@ -14,6 +14,7 @@ pub mod canvas;
 pub mod card_bitmap;
 pub mod cascade;
 pub mod fireworks;
+pub mod leaves;
 pub mod origami;
 
 use std::sync::Arc;
@@ -118,7 +119,12 @@ pub struct WinAnimInfo {
     pub make: fn() -> Box<dyn WinAnimation>,
 }
 
-pub static WIN_ANIMATIONS: &[WinAnimInfo] = &[cascade::INFO, butterfly::INFO, fireworks::INFO];
+pub static WIN_ANIMATIONS: &[WinAnimInfo] = &[
+    cascade::INFO,
+    butterfly::INFO,
+    fireworks::INFO,
+    leaves::INFO,
+];
 
 pub fn find(id: &str) -> Option<&'static WinAnimInfo> {
     WIN_ANIMATIONS.iter().find(|a| a.id == id)

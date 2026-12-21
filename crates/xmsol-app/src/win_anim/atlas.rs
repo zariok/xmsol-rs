@@ -36,7 +36,9 @@ impl Atlas {
         }
         uniq.push(setup.back.clone());
         let n = uniq.len();
-        let pad = 2;
+        // room between the cards so the shrunk copies the GPU uses for small cards (mipmaps)
+        // do not blend neighbours together: 16 px stays clear down to a sixteenth of the size
+        let pad = 16;
         let max_side = ctx.input(|i| i.max_texture_side).max(2048);
         let (sw, sh) = (cw + pad, ch + pad);
         let mut cols = ((n as f32).sqrt().ceil() as usize).max(1);
