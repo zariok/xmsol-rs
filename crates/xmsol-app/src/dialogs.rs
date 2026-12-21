@@ -18,8 +18,6 @@ pub struct WinInfo {
     pub moves: i32,
     /// What the win achieved (not for demos).
     pub report: Option<WinReport>,
-    /// The win animation this win has opened.
-    pub opened: Option<&'static crate::win_anim::WinAnimInfo>,
 }
 
 pub struct NumberState {
@@ -470,21 +468,13 @@ impl XmsolApp {
     fn dlg_win(&mut self, ctx: &Context) {
         let Some(w) = &self.dialogs.win else { return };
         let (score, time, moves) = (w.score, w.time, w.moves);
-        let mut lines = w
+        let lines = w
             .report
             .as_ref()
             .map_or_else(Vec::new, |r| achievements(&self.tr, r));
-        if let Some(a) = w.opened {
-            lines.push(format!(
-                "{} {}",
-                self.tr.s("app-win-opened", "New win animation:"),
-                self.tr.s(a.name_key, a.name)
-            ));
-        }
         let mut play = None;
         let last = self.last_show();
         let can_replay = self.can_replay();
-        let unlocks = self.session.unlocks();
         let mut close = false;
         let mut new_game = false;
         let mut select = false;
@@ -538,7 +528,7 @@ impl XmsolApp {
                             play = Some(a.id);
                         }
                         ui.menu_button(tr.s("app-win-another", "Play another"), |ui| {
-                            for a in WIN_ANIMATIONS.iter().filter(|a| unlocks.open(a)) {
+                            for a in WIN_ANIMATIONS {
                                 if ui.button(tr.s(a.name_key, a.name)).clicked() {
                                     play = Some(a.id);
                                     ui.close();
@@ -671,7 +661,6 @@ impl XmsolApp {
                         total_wins: 5,
                         ..WinReport::default()
                     }),
-                    opened: crate::win_anim::find("dominoes"),
                 };
                 self.open_win_prompt(info);
             }

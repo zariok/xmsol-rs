@@ -21,7 +21,6 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     description_key: "app-win-butterflies-desc",
     description: "each card folds itself into a paper butterfly and flutters around the board, \
                   then the butterflies fly away and the prompt to deal again appears",
-    wins: 0,
     make,
 };
 

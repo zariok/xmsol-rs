@@ -31,7 +31,6 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     description_key: "app-win-fireworks-desc",
     description: "the board turns to night and the cards are fired into the sky, bursting into \
                   their suits in every colour, faster and faster up to a grand finale",
-    wins: 0,
     make,
 };
 

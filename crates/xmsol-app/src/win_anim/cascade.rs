@@ -15,7 +15,6 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     description_key: "app-win-cascade-desc",
     description: "triggers a bouncing card-cascade animation across the green felt board, \
                   painting overlapping trails until the screen fills and prompts you to deal again",
-    wins: 0,
     make,
 };
 

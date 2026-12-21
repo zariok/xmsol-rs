@@ -758,7 +758,6 @@ impl XmsolApp {
             time: b.playtime(),
             moves: b.moves(),
             report: None,
-            opened: None,
         });
         self.open_win_prompt(info);
     }
@@ -857,7 +856,6 @@ impl XmsolApp {
     /// The game was won and the last move has finished: play the chosen win animation, or go
     /// straight to the prompt.
     fn begin_win(&mut self, ctx: &egui::Context) {
-        let unlocks = self.session.unlocks();
         let b = &self.session.board;
         // held back until the show is over
         self.win_held = Some(crate::dialogs::WinInfo {
@@ -865,7 +863,6 @@ impl XmsolApp {
             time: b.playtime(),
             moves: b.moves(),
             report: self.session.last_win.clone(),
-            opened: unlocks.just_opened(),
         });
         self.win_table = Some((self.anim.display().clone(), None));
         let info = if self.anims_off() || self.shot.is_some() {
@@ -874,7 +871,6 @@ impl XmsolApp {
             win_anim::choose(
                 &self.session.settings.win_animation,
                 self.session.board.number(),
-                unlocks,
             )
         };
         if let Some(info) = info

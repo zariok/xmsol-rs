@@ -548,14 +548,6 @@ impl Session {
         self.profile.best_scores(game, &cfg)
     }
 
-    /// The win animations open to the player.
-    pub fn unlocks(&self) -> crate::win_anim::Unlocks {
-        crate::win_anim::Unlocks {
-            wins: xmsol_store::total_wins(&self.profile.log),
-            all: self.settings.win_unlock_all,
-        }
-    }
-
     pub fn stats(&self) -> AllStats {
         let cards = |name: &str| self.game_named(name).map(|g| g.card_count());
         let cfg = StatsConfig::new(self.settings.scoring, &cards);

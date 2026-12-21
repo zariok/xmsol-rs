@@ -202,8 +202,6 @@ pub struct Settings {
     pub win_flight_seconds: u32,
     /// Special wins (records, no undo, hard games) get a longer show.
     pub win_scale_show: bool,
-    /// Offer every win animation at once instead of opening them with the number of wins.
-    pub win_unlock_all: bool,
     /// Unfinished game to resume at startup, if any.
     pub last_game: Option<LastGame>,
 }
@@ -234,7 +232,6 @@ impl Default for Settings {
             win_animation: "random".to_string(),
             win_flight_seconds: WIN_FLIGHT_SECONDS_DEFAULT,
             win_scale_show: true,
-            win_unlock_all: false,
             last_game: None,
         }
     }

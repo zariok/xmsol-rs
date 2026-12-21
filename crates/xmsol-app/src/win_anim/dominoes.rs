@@ -17,7 +17,6 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     description_key: "app-win-dominoes-desc",
     description: "the cards stand on edge in a long line, the first one tips, and the wave runs \
                   through them all until the fallen cards show a suit or the word WIN",
-    wins: 5,
     make,
 };
 

@@ -17,7 +17,6 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     description_key: "app-win-galaxy-desc",
     description: "night falls and the cards spiral into a turning galaxy with glowing trails, \
                   which draws together to a point and bursts into stars",
-    wins: 50,
     make,
 };
 

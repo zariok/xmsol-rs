@@ -19,7 +19,6 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     description_key: "app-win-cranes-desc",
     description: "each card folds into an origami crane; the cranes sweep around the board in \
                   formation, then fly away",
-    wins: 35,
     make,
 };
 

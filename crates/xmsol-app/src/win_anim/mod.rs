@@ -143,40 +143,7 @@ pub struct WinAnimInfo {
     pub name: &'static str,
     pub description_key: &'static str,
     pub description: &'static str,
-    /// Wins (of any game) after which it is offered; 0 is from the start.
-    pub wins: usize,
     pub make: fn() -> Box<dyn WinAnimation>,
-}
-
-/// Which animations are open to a player.
-#[derive(Clone, Copy, Debug)]
-pub struct Unlocks {
-    pub wins: usize,
-    /// Everything is open, whatever the number of wins.
-    pub all: bool,
-}
-
-impl Unlocks {
-    pub const ALL: Unlocks = Unlocks { wins: 0, all: true };
-
-    pub fn open(&self, a: &WinAnimInfo) -> bool {
-        self.all || self.wins >= a.wins
-    }
-
-    /// The animation opened by exactly this win.
-    pub fn just_opened(&self) -> Option<&'static WinAnimInfo> {
-        WIN_ANIMATIONS
-            .iter()
-            .find(|a| !self.all && a.wins > 0 && a.wins == self.wins)
-    }
-
-    /// The next animation to open.
-    pub fn next(&self) -> Option<&'static WinAnimInfo> {
-        WIN_ANIMATIONS
-            .iter()
-            .filter(|a| !self.open(a))
-            .min_by_key(|a| a.wins)
-    }
 }
 
 pub static WIN_ANIMATIONS: &[WinAnimInfo] = &[
@@ -197,16 +164,13 @@ pub fn find(id: &str) -> Option<&'static WinAnimInfo> {
 }
 
 /// The animation for the `win_animation` setting. `none` gives `None`; `random` (and an unknown
-/// or locked id) picks an open one with the seeded generator, or the one this win has opened.
-pub fn choose(setting: &str, seed: u32, unlocks: Unlocks) -> Option<&'static WinAnimInfo> {
+/// id) picks one with the seeded generator.
+pub fn choose(setting: &str, seed: u32) -> Option<&'static WinAnimInfo> {
     match setting {
         "none" => None,
-        s => find(s).filter(|a| unlocks.open(a)).or_else(|| {
-            unlocks.just_opened().or_else(|| {
-                let open: Vec<_> = WIN_ANIMATIONS.iter().filter(|a| unlocks.open(a)).collect();
-                let mut rng = Rng::new(u64::from(seed) ^ 0x57_494e);
-                open.get(rng.below(open.len())).copied()
-            })
+        s => find(s).or_else(|| {
+            let mut rng = Rng::new(u64::from(seed) ^ 0x57_494e);
+            WIN_ANIMATIONS.get(rng.below(WIN_ANIMATIONS.len()))
         }),
     }
 }
@@ -507,13 +471,13 @@ mod tests {
 
     #[test]
     fn choosing() {
-        assert!(choose("none", 1, Unlocks::ALL).is_none());
-        assert_eq!(choose("cascade", 1, Unlocks::ALL).unwrap().id, "cascade");
+        assert!(choose("none", 1).is_none());
+        assert_eq!(choose("cascade", 1).unwrap().id, "cascade");
         assert_eq!(
-            choose("random", 7, Unlocks::ALL).unwrap().id,
-            choose("random", 7, Unlocks::ALL).unwrap().id
+            choose("random", 7).unwrap().id,
+            choose("random", 7).unwrap().id
         );
-        assert!(choose("no-such-animation", 3, Unlocks::ALL).is_some());
+        assert!(choose("no-such-animation", 3).is_some());
         for a in WIN_ANIMATIONS {
             assert!(!a.name.is_empty() && !a.description.is_empty());
             assert_eq!((a.make)().id(), a.id);
@@ -521,34 +485,13 @@ mod tests {
     }
 
     #[test]
-    fn animations_open_with_the_number_of_wins() {
-        let at = |wins| Unlocks { wins, all: false };
-        // the original four are always there
-        assert_eq!(WIN_ANIMATIONS.iter().filter(|a| at(0).open(a)).count(), 4);
-        assert!(WIN_ANIMATIONS.iter().all(|a| at(50).open(a)));
-        assert!(WIN_ANIMATIONS.iter().all(|a| Unlocks::ALL.open(a)));
-        assert_eq!(at(0).next().unwrap().id, "dominoes");
-        assert!(at(50).next().is_none() && Unlocks::ALL.next().is_none());
-        for seed in 0..200 {
-            let a = choose("random", seed, at(12)).unwrap();
-            assert!(a.wins <= 12, "{} is still locked", a.id);
-            // a locked choice falls back to an open one
-            assert!(choose("galaxy", seed, at(12)).unwrap().wins <= 12);
-        }
-        assert_eq!(choose("galaxy", 1, at(50)).unwrap().id, "galaxy");
-    }
-
-    #[test]
-    fn the_win_that_opens_an_animation_plays_it() {
-        for a in WIN_ANIMATIONS.iter().filter(|a| a.wins > 0) {
-            let u = Unlocks {
-                wins: a.wins,
-                all: false,
-            };
-            assert_eq!(u.just_opened().unwrap().id, a.id);
-            assert_eq!(choose("random", 3, u).unwrap().id, a.id);
-            // but not over an animation the player has chosen
-            assert_eq!(choose("cascade", 3, u).unwrap().id, "cascade");
+    fn every_animation_is_drawn_at_random_from_the_first_win() {
+        for a in WIN_ANIMATIONS {
+            assert!(
+                (0..500).any(|seed| choose("random", seed).unwrap().id == a.id),
+                "{} never plays",
+                a.id
+            );
         }
     }
 

@@ -86,7 +86,7 @@ pub fn streaks(log: &[GameRecord]) -> (usize, usize) {
 }
 
 /// Wins in the log.
-pub fn total_wins(log: &[GameRecord]) -> usize {
+fn total_wins(log: &[GameRecord]) -> usize {
     log.iter().filter(|r| r.won).count()
 }
 

@@ -16,7 +16,6 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     description_key: "app-win-house-desc",
     description: "the cards build a tower, level by level, until one card too many makes it sway \
                   and tumble down",
-    wins: 15,
     make,
 };
 

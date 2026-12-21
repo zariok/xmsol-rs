@@ -18,7 +18,6 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     description_key: "app-win-magician-desc",
     description: "the deck performs a routine: a wide fan, a ribbon that turns over in a wave, \
                   an arc from hand to hand, a spinning rosette, and a neat square-up",
-    wins: 25,
     make,
 };
 

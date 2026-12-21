@@ -1,6 +1,6 @@
 # Win celebrations
 
-Goal: six new win animations and four features that make a win feel earned. Branch:
+Goal: six new win animations and three features that make a win feel earned. Branch:
 `feature/win-celebrations`. It is merged only after the finished work has been checked by hand.
 
 ## Shared groundwork
@@ -33,13 +33,13 @@ must work with 1 to 208 cards on any board size.
    Statistics shows the streaks.
 2. **Scaled shows.** A win is *ordinary*, *good* or *grand* (no undo, a record, a hard game, a
    streak). Grand wins run longer and end in a bigger gold burst. Can be switched off.
-3. **Unlocks.** The four existing animations stay open to everyone. The new ones open at 5, 10,
-   15, 25, 35 and 50 wins, counting wins already in the log. A win that opens one plays it when
-   the setting is *Random*. "Unlock all" in Options.
-4. **Replay.** The prompt can play the show again or play another unlocked animation.
+3. **Replay.** The prompt can play the show again or play another animation.
+
+Opening the new animations one by one with the number of wins was tried and dropped: all are
+there from the start.
 
 ## Checks
 
 Per animation: same seed gives the same show; it ends before its cap; every position is finite
 with 1, 52, 104 and 208 cards; cards leave their piles in order; frame cost. Plus store tests
-for the report, app tests for the prompt, replay and unlocks, and pictures of every phase.
+for the report, app tests for the prompt and replay, and pictures of every phase.

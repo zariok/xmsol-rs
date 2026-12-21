@@ -20,7 +20,6 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     description_key: "app-win-planes-desc",
     description: "each card folds into a paper plane that glides, loops and sometimes bumps \
                   into another, then sails away",
-    wins: 10,
     make,
 };
 

@@ -460,7 +460,7 @@ fn the_key_that_skips_a_show_does_not_deal_a_new_game() {
 }
 
 #[test]
-fn a_win_is_reported_and_opens_animations() {
+fn a_win_is_reported_with_its_records() {
     use xmsol_store::GameRecord;
     let mut h = aces_app("random");
     for _ in 0..4 {
@@ -472,19 +472,13 @@ fn a_win_is_reported_and_opens_animations() {
         };
         h.app.session_mut().profile.record_game(r).unwrap();
     }
-    assert_eq!(h.app.session().unlocks().next().unwrap().id, "dominoes");
     let ctx = h.ctx.clone();
     h.app.command(&ctx, Command::FastForward);
     h.wait(60);
     let r = h.app.session().last_win.clone().unwrap();
     assert_eq!((r.total_wins, r.streak, r.best_streak), (5, 5, true));
     assert_eq!((r.best_time, r.best_moves), (Some(500), Some(500)));
-    // the fifth win opens the domino run and plays it
-    assert_eq!(
-        h.app.session().unlocks().just_opened().unwrap().id,
-        "dominoes"
-    );
-    assert_eq!(h.app.win_show(), Some("dominoes"));
+    assert!(h.app.win_show().is_some());
     h.skip_show();
     assert!(h.app.win_prompt_open() && h.app.gold_burst_active());
     h.wait(200);

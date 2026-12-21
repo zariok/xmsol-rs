@@ -24,5 +24,5 @@ pub use stats::{
     AllStats, BestScore, GameStats, MAX_BEST, ScoreWeights, StatsConfig, Totals, calc_score,
     record_score,
 };
-pub use wins::{HARD_PERCENT, HARD_PLAYED, STREAK_MIN, WinGrade, WinReport, streaks, total_wins};
+pub use wins::{HARD_PERCENT, HARD_PLAYED, STREAK_MIN, WinGrade, WinReport, streaks};
 pub use xol::{ImportReport, import_xol, import_xol_file, import_xol_with_report};
