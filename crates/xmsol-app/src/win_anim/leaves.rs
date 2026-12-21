@@ -46,8 +46,8 @@ const TILT: (f32, f32) = (0.3, 0.55);
 /// Average falling speed, as a share of the board height per second.
 const FALL: (f32, f32) = (0.11, 0.16);
 /// How a card lies on the heap: tipped forward this far (radians), turned up to this much.
-const REST_PITCH: (f32, f32) = (1.05, 1.3);
-const REST_TURN: f32 = 0.6;
+const REST_PITCH: (f32, f32) = (1.22, 1.38);
+const REST_TURN: f32 = 0.18;
 /// Seconds a landed card takes to settle into its resting pose.
 const SETTLE: f32 = 0.35;
 /// Seconds the finished heap is shown before the prompt.
@@ -63,7 +63,7 @@ const EYE_CH: f32 = 6.0;
 /// How much a resting card raises the heap under its middle, in its half height.
 const THICK: f32 = 0.5;
 /// Steepest the heap may be, as rise over run.
-const SLOPE: f32 = 0.45;
+const SLOPE: f32 = 0.2;
 /// Width of one column of the heap, in card widths.
 const BIN_CW: f32 = 0.25;
 /// Grid of triangles a card is drawn with.
@@ -330,7 +330,7 @@ impl WinAnimation for Leaves {
                 let pos = [c.pos_px[0] + full[0] / 2.0, c.pos_px[1] + full[1] / 2.0];
                 // land somewhere in a mound around the middle
                 let g = (rng.unit() + rng.unit() + rng.unit()) / 3.0 - 0.5;
-                let target_x = canvas[0] * (0.5 + 1.5 * g).clamp(0.06, 0.94);
+                let target_x = canvas[0] * (0.5 + 2.2 * g).clamp(0.05, 0.95);
                 let sway = rng.range(SWAY_CW.0, SWAY_CW.1) * card[0];
                 let tilt = rng.range(TILT.0, TILT.1);
                 let dir = if rng.unit() < 0.5 { 1.0 } else { -1.0 };
