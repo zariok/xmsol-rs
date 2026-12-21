@@ -46,8 +46,10 @@ const TILT: (f32, f32) = (0.3, 0.55);
 /// Average falling speed, as a share of the board height per second.
 const FALL: (f32, f32) = (0.11, 0.16);
 /// How a card lies on the heap: tipped forward this far (radians), turned up to this much.
-const REST_PITCH: (f32, f32) = (1.22, 1.38);
-const REST_TURN: f32 = 0.18;
+const REST_PITCH: f32 = std::f32::consts::FRAC_PI_2;
+const REST_TURN: f32 = 0.07;
+/// Thickness a card shows edge-on, as a share of its height (drawn thicker than real).
+pub const EDGE: f32 = 0.05;
 /// Seconds a landed card takes to settle into its resting pose.
 const SETTLE: f32 = 0.35;
 /// Seconds the finished heap is shown before the prompt.
@@ -61,9 +63,9 @@ const MIN_SCALE: f32 = 0.35;
 /// Viewer distance in card heights (perspective).
 const EYE_CH: f32 = 6.0;
 /// How much a resting card raises the heap under its middle, in its half height.
-const THICK: f32 = 0.5;
+const THICK: f32 = 1.8;
 /// Steepest the heap may be, as rise over run.
-const SLOPE: f32 = 0.2;
+const SLOPE: f32 = 0.6;
 /// Width of one column of the heap, in card widths.
 const BIN_CW: f32 = 0.25;
 /// Grid of triangles a card is drawn with.
@@ -185,12 +187,17 @@ impl Leaves {
 
     /// Half the height a card shows when tipped forward by `pitch` and turned by `turn`.
     fn half_height(card: [f32; 2], pitch: f32, turn: f32) -> f32 {
-        let (w, h) = (card[0] / 2.0, card[1] / 2.0 * pitch.cos().abs());
+        let (w, h) = (card[0] / 2.0, Self::half_depth(card, pitch));
         w * turn.sin().abs() + h * turn.cos().abs()
     }
 
+    /// Half the height of a card tipped forward by `pitch`, its edge included.
+    fn half_depth(card: [f32; 2], pitch: f32) -> f32 {
+        card[1] / 2.0 * pitch.cos().abs() + card[1] * EDGE / 2.0 * pitch.sin().abs()
+    }
+
     fn half_width(card: [f32; 2], pitch: f32, turn: f32) -> f32 {
-        let (w, h) = (card[0] / 2.0, card[1] / 2.0 * pitch.cos().abs());
+        let (w, h) = (card[0] / 2.0, Self::half_depth(card, pitch));
         w * turn.cos().abs() + h * turn.sin().abs()
     }
 
@@ -288,13 +295,13 @@ impl Leaves {
         let hh = Self::half_height(card, rp, rt);
         let hw = Self::half_width(card, rp, rt);
         let x = l.pos[0].clamp(hw, (canvas[0] - hw).max(hw));
-        // lie on the heap, partly over the cards already there
-        let y = (top - hh * 0.35).min(canvas[1] - hh * 0.5);
+        // lie flat on the heap, a little into the cards already there
+        let y = (top - hh * 0.8).min(canvas[1] - hh);
         let bw = self.bin_w();
         for b in self.bins_under(x, hw * 0.9) {
             // a card raises the heap most under its middle
             let bx = (b as f32 + 0.5) * bw;
-            let k = 1.0 - ((bx - x) / hw).abs().min(1.0) * 0.6;
+            let k = 1.0 - ((bx - x) / hw).abs().min(1.0) * 0.3;
             self.surface[b] -= hh * THICK * k;
         }
         self.slump();
@@ -330,7 +337,7 @@ impl WinAnimation for Leaves {
                 let pos = [c.pos_px[0] + full[0] / 2.0, c.pos_px[1] + full[1] / 2.0];
                 // land somewhere in a mound around the middle
                 let g = (rng.unit() + rng.unit() + rng.unit()) / 3.0 - 0.5;
-                let target_x = canvas[0] * (0.5 + 2.2 * g).clamp(0.05, 0.95);
+                let target_x = canvas[0] * (0.5 + 1.1 * g).clamp(0.1, 0.9);
                 let sway = rng.range(SWAY_CW.0, SWAY_CW.1) * card[0];
                 let tilt = rng.range(TILT.0, TILT.1);
                 let dir = if rng.unit() < 0.5 { 1.0 } else { -1.0 };
@@ -350,7 +357,7 @@ impl WinAnimation for Leaves {
                     phase: 0.0,
                     tilt: tilt * dir,
                     fall: rng.range(FALL.0, FALL.1),
-                    rest_pitch: rng.range(REST_PITCH.0, REST_PITCH.1),
+                    rest_pitch: REST_PITCH,
                     rest_turn: rng.range(-REST_TURN, REST_TURN),
                     rest_pos: pos,
                     touch: (pos, 0.0, 0.0),
@@ -426,7 +433,37 @@ impl WinAnimation for Leaves {
             .enumerate()
             .filter(|(_, l)| l.stage == Stage::Falling)
             .map(|(i, _)| i);
-        let order: Vec<usize> = self.heap.iter().copied().chain(falling).collect();
+        // cards lying flat show only their edge: a cream strip with a darker line under it
+        let mut edges = Mesh::default();
+        for &i in &self.heap {
+            let l = &self.leaves[i];
+            if l.stage != Stage::Landed {
+                continue;
+            }
+            let (st, ct) = l.turn.sin_cos();
+            let (hw, hh) = (card[0] / 2.0, (card[1] * EDGE / 2.0).max(env.ppp));
+            // a little variety, like a real stack
+            let v = 222 + (i * 37 % 17) as u8;
+            let quad = |edges: &mut Mesh, y0: f32, y1: f32, col: Color32| {
+                let base = edges.vertices.len() as u32;
+                for (x, y) in [(-hw, y0), (hw, y0), (hw, y1), (-hw, y1)] {
+                    let p = [l.pos[0] + x * ct - y * st, l.pos[1] + x * st + y * ct];
+                    edges.colored_vertex(to_pt(p), col);
+                }
+                edges.add_triangle(base, base + 1, base + 2);
+                edges.add_triangle(base, base + 2, base + 3);
+            };
+            quad(&mut edges, -hh, hh, Color32::from_rgb(v, v - 4, v - 14));
+            let line = env.ppp.max(hh * 0.3);
+            quad(&mut edges, hh - line, hh, Color32::from_rgb(120, 112, 100));
+        }
+        painter.add(Shape::mesh(edges));
+        let settling = self
+            .heap
+            .iter()
+            .copied()
+            .filter(|&i| self.leaves[i].stage == Stage::Settling);
+        let order: Vec<usize> = settling.chain(falling).collect();
         for i in order {
             let l = &self.leaves[i];
             // still at full size as it lets go, its own size once it is falling

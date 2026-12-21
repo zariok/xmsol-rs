@@ -62,7 +62,7 @@ Everything the original does is still here:
   flutters around the board for a time you choose, then flies away; or a fireworks show at
   night, where each card climbs into the sky on a tail of sparks and bursts into the shape of its
   suit, building up to a grand finale; or the cards drift down like falling leaves, swinging
-  from side to side, into a heap at the bottom of the board.
+  from side to side, and land flat in a loose stack at the bottom of the board.
 - Pulse and move speeds are adjustable in Options, and the effects can be switched off.
 
 ### More cards and themes
