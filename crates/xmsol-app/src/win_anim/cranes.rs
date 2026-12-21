@@ -9,6 +9,7 @@ use super::butterfly::flight_scale;
 use super::origami::normalize;
 use super::paper::{self, Crane, Tri};
 use super::scene::{Pose, Props, Rot, Show, View, mix, smooth};
+use super::soft_shadow::SoftShadow;
 use super::{AnimState, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
 
 pub const INFO: WinAnimInfo = WinAnimInfo {
@@ -66,6 +67,7 @@ struct Bird {
 #[derive(Default)]
 pub struct Cranes {
     props: Option<Props>,
+    shadows: SoftShadow,
     view: Option<View>,
     birds: Vec<Bird>,
     courses: Vec<Course>,
@@ -278,12 +280,12 @@ impl WinAnimation for Cranes {
                 .then(b.cmp(&a))
         });
         let mut cranes = Mesh::with_texture(props.atlas().tex.id());
-        let mut shadows = Mesh::default();
+        paper::begin_shadows(&mut self.shadows, props);
         for i in live {
             paper::draw(
                 props,
                 &mut cranes,
-                &mut shadows,
+                &mut self.shadows,
                 env,
                 view,
                 i,
@@ -292,7 +294,7 @@ impl WinAnimation for Cranes {
                 &self.poses[i],
             );
         }
-        painter.add(Shape::mesh(shadows));
+        self.shadows.paint(painter, env);
         painter.add(Shape::mesh(cranes));
     }
 }

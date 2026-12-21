@@ -10,6 +10,7 @@ use super::butterfly::flight_scale;
 use super::origami::{V3, cross, normalize};
 use super::paper::{self, Plane, Tri};
 use super::scene::{Pose, Props, Rot, Show, View, mix, smooth};
+use super::soft_shadow::SoftShadow;
 use super::{AnimState, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
 
 pub const INFO: WinAnimInfo = WinAnimInfo {
@@ -80,6 +81,7 @@ pub struct Flyer {
 #[derive(Default)]
 pub struct Planes {
     props: Option<Props>,
+    shadows: SoftShadow,
     view: Option<View>,
     flyers: Vec<Flyer>,
     poses: Vec<Pose>,
@@ -382,7 +384,7 @@ impl WinAnimation for Planes {
                 .then(b.cmp(&a))
         });
         let mut planes = Mesh::with_texture(props.atlas().tex.id());
-        let mut shadows = Mesh::default();
+        paper::begin_shadows(&mut self.shadows, props);
         let card = props.card();
         for i in live {
             let shape = Plane {
@@ -392,7 +394,7 @@ impl WinAnimation for Planes {
             paper::draw(
                 props,
                 &mut planes,
-                &mut shadows,
+                &mut self.shadows,
                 env,
                 view,
                 i,
@@ -401,7 +403,7 @@ impl WinAnimation for Planes {
                 &self.poses[i],
             );
         }
-        painter.add(Shape::mesh(shadows));
+        self.shadows.paint(painter, env);
         painter.add(Shape::mesh(planes));
     }
 }

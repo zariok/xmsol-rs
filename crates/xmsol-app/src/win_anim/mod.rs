@@ -25,6 +25,7 @@ pub mod origami;
 pub mod paper;
 pub mod planes;
 pub mod scene;
+pub mod soft_shadow;
 
 use std::sync::Arc;
 

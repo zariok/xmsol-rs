@@ -26,6 +26,7 @@ use egui::{Color32, Mesh, pos2};
 use super::PaintEnv;
 use super::origami::{FLAT, V3, add, cross, dot, flat, fold, normalize, scale, sub};
 use super::scene::{Pose, Props, View, point, smooth};
+use super::soft_shadow::SoftShadow;
 
 /// A triangle of the card and the part it belongs to.
 pub type Tri = (u8, [[f32; 2]; 3]);
@@ -309,6 +310,14 @@ impl Folding for Plane {
 // ---- drawing ---------------------------------------------------------------------------------
 
 const LIGHT: V3 = [-0.35, -0.5, 0.79];
+/// Darkest shadow (0 to 1).
+const SHADOW: f32 = 0.42;
+
+/// Start the shadows of a frame, as soft as suits the size of the folded cards.
+pub fn begin_shadows(shadows: &mut SoftShadow, props: &Props) {
+    let [w, h] = props.card();
+    shadows.begin(props.canvas(), w.min(h) / 26.0);
+}
 
 /// Draw card `i` folded as `f` at `pose` (whose `y` axis points from nose to tail), and its
 /// shadow `height` below it.
@@ -316,7 +325,7 @@ const LIGHT: V3 = [-0.35, -0.5, 0.79];
 pub fn draw(
     props: &Props,
     paper: &mut Mesh,
-    shadows: &mut Mesh,
+    shadows: &mut SoftShadow,
     env: &PaintEnv<'_>,
     view: &View,
     i: usize,
@@ -330,7 +339,7 @@ pub fn draw(
     let above = view.dir(pose.normal())[2] > 0.0;
     let light = normalize(LIGHT);
     let height = pose.pos[2].max(0.0);
-    let dark = (52.0 / (1.0 + height / (3.0 * size[1]))) as u8;
+    let dark = SHADOW / (1.0 + height / (3.0 * size[1]));
     let mut out: Vec<(i8, f32, [Vertex; 3])> = Vec::with_capacity(tris.len());
     for &(part, uv) in tris {
         let w = uv.map(|t| {
@@ -355,15 +364,8 @@ pub fn draw(
         });
         let depth = w.iter().map(|p| view.depth(*p)).sum();
         out.push((f.layer(part, above), depth, verts));
-        let base = shadows.vertices.len() as u32;
-        for p in w {
-            let on = [p[0] + 0.35 * height, p[1] + 0.5 * height, 0.0];
-            shadows.colored_vertex(
-                point(env, view.project(on)),
-                Color32::from_black_alpha(dark),
-            );
-        }
-        shadows.add_triangle(base, base + 1, base + 2);
+        let on = w.map(|p| [p[0] + 0.35 * height, p[1] + 0.5 * height, 0.0]);
+        shadows.triangle(on.map(|p| view.project(p)), dark);
     }
     out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     for (_, _, v) in out {
