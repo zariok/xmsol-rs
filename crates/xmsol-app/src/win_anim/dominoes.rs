@@ -4,7 +4,7 @@
 
 use egui::{Mesh, Painter, Shape};
 
-use super::fireworks::outline_runs;
+use super::fireworks::{CLUB_LOBES, CLUB_R, outline_runs, stem_path};
 use super::origami::{V3, add, cross, dot, scale};
 use super::scene::{Pose, Props, Rot, Show, View, smooth};
 use super::{AnimState, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
@@ -89,6 +89,27 @@ struct Loop {
     cut: usize,
 }
 
+/// The club: round the top circle clockwise from its foot, round the left one clockwise and the
+/// right one the other way, both from the side toward the middle and the top, then the stem.
+fn club() -> Vec<Vec<[f32; 2]>> {
+    // where each circle starts, in degrees clockwise from the right, and which way it goes
+    let ways = [(75.0f32, 1.0), (-45.0, 1.0), (-135.0, -1.0)];
+    let mut out: Vec<Vec<[f32; 2]>> = CLUB_LOBES
+        .iter()
+        .zip(ways)
+        .map(|(c, (from, way))| {
+            (0..=120)
+                .map(|k| {
+                    let a = from.to_radians() + way * k as f32 / 120.0 * std::f32::consts::TAU;
+                    [c[0] + CLUB_R * a.cos(), c[1] + CLUB_R * a.sin()]
+                })
+                .collect()
+        })
+        .collect();
+    out.push(stem_path());
+    out
+}
+
 /// The strokes of the shape to lay out, `y` down, any scale.
 fn strokes(n: usize, rng: &mut Rng) -> Vec<Vec<[f32; 2]>> {
     if n < FEW {
@@ -105,7 +126,7 @@ fn strokes(n: usize, rng: &mut Rng) -> Vec<Vec<[f32; 2]>> {
         0 => outline_runs(Suit::Heart),
         1 => outline_runs(Suit::Diamond),
         2 => outline_runs(Suit::Spade),
-        3 => outline_runs(Suit::Club),
+        3 => club(),
         _ => vec![
             vec![
                 [0.0, 0.0],
@@ -629,5 +650,34 @@ impl WinAnimation for Dominoes {
             }
         }
         lights.paint(painter);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_club_is_laid_out_as_drawn() {
+        let c = club();
+        assert_eq!(c.len(), 4);
+        let turn = |p: &[[f32; 2]]| -> f32 {
+            p.windows(2)
+                .map(|w| w[0][0] * w[1][1] - w[0][1] * w[1][0])
+                .sum()
+        };
+        let mid = |k: usize| CLUB_LOBES[k];
+        // top, left, right
+        assert!(mid(0)[1] < mid(1)[1] && mid(1)[0] < mid(0)[0] && mid(2)[0] > mid(0)[0]);
+        // y points down: a positive area is clockwise on the board
+        assert!(turn(&c[0]) > 0.0 && turn(&c[1]) > 0.0 && turn(&c[2]) < 0.0);
+        let from = |k: usize| [c[k][0][0] - mid(k)[0], c[k][0][1] - mid(k)[1]];
+        assert!(from(0)[0] > 0.0 && from(0)[1] > 0.9 * CLUB_R);
+        assert!(from(1)[0] > 0.0 && from(1)[1] < 0.0);
+        assert!(from(2)[0] < 0.0 && from(2)[1] < 0.0);
+        // every circle closes on itself, the stem does not
+        let l = lines(c);
+        assert!((0..3).all(|k| l[k].next == Some(k)));
+        assert_eq!(l.last().unwrap().next, None);
     }
 }

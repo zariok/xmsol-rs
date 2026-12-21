@@ -653,8 +653,8 @@ fn heart(t: f32) -> [f32; 2] {
     ]
 }
 
-const CLUB_LOBES: [[f32; 2]; 3] = [[0.0, -0.48], [-0.42, 0.08], [0.42, 0.08]];
-const CLUB_R: f32 = 0.34;
+pub(super) const CLUB_LOBES: [[f32; 2]; 3] = [[0.0, -0.48], [-0.42, 0.08], [0.42, 0.08]];
+pub(super) const CLUB_R: f32 = 0.34;
 
 fn spade_body(t: f32) -> [f32; 2] {
     let [x, y] = heart(t);
@@ -666,7 +666,7 @@ fn in_stem(p: [f32; 2]) -> bool {
     p[1] >= 0.3 && p[1] <= 0.95 && p[0].abs() <= 0.05 + 0.23 * (p[1] - 0.3) / 0.65
 }
 
-fn stem_path() -> Vec<[f32; 2]> {
+pub(super) fn stem_path() -> Vec<[f32; 2]> {
     vec![[-0.06, 0.4], [-0.28, 0.95], [0.28, 0.95], [0.06, 0.4]]
 }
 
