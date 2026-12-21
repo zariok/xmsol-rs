@@ -11,7 +11,7 @@
 use std::f32::consts::TAU;
 
 use egui::epaint::Vertex;
-use egui::{Color32, Mesh, Painter, Shape, pos2, vec2};
+use egui::{Color32, Mesh, Painter, Shape, Stroke, pos2, vec2};
 
 use super::atlas::Atlas;
 use super::{AnimState, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
@@ -48,6 +48,8 @@ const FALL: (f32, f32) = (0.11, 0.16);
 /// How a card lies on the heap: tipped forward this far (radians), turned up to this much.
 /// a card at rest shows this share of its face (lying almost flat).
 const REST_SHOW: f32 = 0.05;
+/// Least height in pixels a resting card shows, so thin ones do not break up.
+const MIN_SLIVER_PX: f32 = 2.5;
 const REST_TURN: f32 = 0.12;
 /// Thickness of a card as a share of its height, used to build up the heap.
 const EDGE: f32 = 0.012;
@@ -125,6 +127,9 @@ pub struct Leaves {
     /// Order the cards landed in (later ones lie on top).
     heap: Vec<usize>,
     scale: f32,
+    /// Average colour of each card's face, and of the back (for the outlines of resting cards).
+    face_tint: Vec<[f32; 3]>,
+    back_tint: [f32; 3],
     time: f32,
     done_at: Option<f32>,
     state: Option<AnimState>,
@@ -332,6 +337,8 @@ impl WinAnimation for Leaves {
         self.scale = leaf_scale(n, canvas, full);
         let card = [full[0] * self.scale, full[1] * self.scale];
         let gap = RELEASE_GAP.min(RELEASE_SPAN / n.max(1) as f32);
+        // a resting card shows at least [`MIN_SLIVER_PX`] of its face
+        let rest_show = REST_SHOW.max(MIN_SLIVER_PX / card[1].max(1.0)).min(1.0);
         let mut rng = Rng::new(u64::from(setup.seed) ^ 0x1eaf_5eed);
         let mut leaves: Vec<Leaf> = setup
             .cards
@@ -365,7 +372,7 @@ impl WinAnimation for Leaves {
                     spin: rng.range(-SPIN, SPIN),
                     spin_sway: rng.range(SPIN_SWAY.0, SPIN_SWAY.1) * dir,
                     fall: rng.range(FALL.0, FALL.1),
-                    rest_pitch: REST_SHOW.acos(),
+                    rest_pitch: rest_show.acos(),
                     rest_turn: rng.range(-REST_TURN, REST_TURN),
                     rest_pos: pos,
                     touch: (pos, 0.0, 0.0),
@@ -377,6 +384,8 @@ impl WinAnimation for Leaves {
             l.pos[1] = l.pos[1].min(canvas[1] * (1.0 - HEAP_MAX) - card[1]);
         }
         let bins = ((canvas[0] / (card[0] * BIN_CW).max(1.0)).ceil() as usize).max(1);
+        self.face_tint = setup.cards.iter().map(|c| tint(&c.bitmap)).collect();
+        self.back_tint = tint(&setup.back);
         self.leaves = leaves;
         self.surface = vec![canvas[1]; bins];
         self.heap.clear();
@@ -504,6 +513,30 @@ impl WinAnimation for Leaves {
                     mesh.add_triangle(a, a + w + 1, a + w);
                 }
             }
+            // a card lying on the heap is only a few pixels tall, and textured meshes get no
+            // anti-aliasing: draw it now, with a smooth outline in its own colour, so its edges
+            // are clean (and later cards still cover it)
+            if l.stage != Stage::Falling {
+                painter.add(Shape::mesh(std::mem::replace(
+                    &mut mesh,
+                    Mesh::with_texture(atlas.tex.id()),
+                )));
+                let t = if facing {
+                    self.face_tint[l.card]
+                } else {
+                    self.back_tint
+                };
+                let c = t.map(|v| (v * shade) as u8);
+                let outline: Vec<_> = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+                    .into_iter()
+                    .map(|(u, v)| to_pt(project(u, v)))
+                    .collect();
+                painter.add(Shape::convex_polygon(
+                    outline,
+                    Color32::TRANSPARENT,
+                    Stroke::new(1.0 / env.ppp, Color32::from_rgb(c[0], c[1], c[2])),
+                ));
+            }
             // a soft shadow under falling cards, stronger as they near the heap
             if l.stage == Stage::Falling {
                 let below = (self.heap_top() - l.pos[1]).max(0.0);
@@ -525,5 +558,23 @@ impl WinAnimation for Leaves {
         }
         painter.set(shadow_slot, Shape::mesh(shadows));
         painter.add(Shape::mesh(mesh));
+    }
+}
+
+/// Average colour of the opaque part of a card image.
+fn tint(b: &super::card_bitmap::CardBitmap) -> [f32; 3] {
+    let (mut sum, mut n) = ([0.0f32; 3], 0.0f32);
+    for p in b.image.pixels().iter().step_by(3) {
+        if p.a() > 200 {
+            sum[0] += p.r() as f32;
+            sum[1] += p.g() as f32;
+            sum[2] += p.b() as f32;
+            n += 1.0;
+        }
+    }
+    if n == 0.0 {
+        [230.0, 228.0, 220.0]
+    } else {
+        sum.map(|v| v / n)
     }
 }
