@@ -59,7 +59,8 @@ Everything the original does is still here:
   animation is never cut short.
 - **Win animations:** cards leap off the foundations, bounce along the board and leave
   trails behind them; or each card folds itself, origami style, into a paper butterfly that
-  flutters around the board for a time you choose, then flies away.
+  flutters around the board for a time you choose, then flies away; or the board turns to night
+  and the cards rise slowly, trailing sparks, and burst into fireworks.
 - Pulse and move speeds are adjustable in Options, and the effects can be switched off.
 
 ### More cards and themes

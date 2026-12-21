@@ -6,7 +6,7 @@
 
 You can adjust duration of animations (moving a card from one pile to another). If you switch the animation off, cards will appear instantly on a destination pile.
 
-- **Win animation:** what plays when you win a game. *Bouncing cards* leap off the foundations and bounce across the board, leaving trails. *Origami butterflies* fold each card into a paper butterfly that flutters around the board, then flies away. *Random* picks one for each win, and *None* goes straight to the "You won" prompt. Click or press a key to skip it.
+- **Win animation:** what plays when you win a game. *Bouncing cards* leap off the foundations and bounce across the board, leaving trails. *Origami butterflies* fold each card into a paper butterfly that flutters around the board, then flies away. *Fireworks* turns the board to night: the cards rise slowly towards the middle, trailing sparks, and burst into fireworks in the colours of their suits, ending in a finale. *Random* picks one for each win, and *None* goes straight to the "You won" prompt. Click or press a key to skip it.
 - **Butterfly flight time:** how many seconds the butterflies fly around before they leave (3 to 60).
 
 ### Display

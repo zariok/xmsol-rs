@@ -6,15 +6,10 @@
 //! card back are packed into one texture atlas, triangles facing the viewer show the face and
 //! the others the back, and each triangle is shaded by how much it faces the light.
 
-use std::sync::Arc;
-
 use egui::epaint::Vertex;
-use egui::{
-    Color32, ColorImage, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureFilter, TextureHandle,
-    TextureOptions, TextureWrapMode, pos2, vec2,
-};
+use egui::{Color32, Mesh, Painter, Pos2, Shape, Stroke, pos2, vec2};
 
-use super::card_bitmap::CardBitmap;
+use super::atlas::Atlas;
 use super::origami::{self, Folds, Panel, PanelId, Part, V3};
 use super::{AnimState, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
 
@@ -134,13 +129,6 @@ pub struct Butterflies {
     state: Option<AnimState>,
     atlas: Option<Atlas>,
     tris: Vec<(PanelId, [[f32; 2]; 3])>,
-}
-
-struct Atlas {
-    tex: TextureHandle,
-    /// UV rectangle of each card of the setup.
-    cards: Vec<Rect>,
-    back: Rect,
 }
 
 /// Size of the flying butterflies for `n` cards: as large as [`FLIGHT_SCALE`], smaller when
@@ -398,66 +386,6 @@ impl Butterflies {
             }
         }
     }
-
-    /// Pack every card face of the setup and the back into one texture.
-    fn build_atlas(&self, ctx: &egui::Context) -> Atlas {
-        let setup = self.setup.as_ref().expect("started");
-        let [cw, ch] = [setup.card_px[0] as usize, setup.card_px[1] as usize];
-        // one slot per distinct bitmap
-        let mut uniq: Vec<Arc<CardBitmap>> = Vec::new();
-        let mut slot_of = Vec::with_capacity(setup.cards.len());
-        for c in &setup.cards {
-            let i = match uniq.iter().position(|u| Arc::ptr_eq(u, &c.bitmap)) {
-                Some(i) => i,
-                None => {
-                    uniq.push(c.bitmap.clone());
-                    uniq.len() - 1
-                }
-            };
-            slot_of.push(i);
-        }
-        uniq.push(setup.back.clone());
-        let n = uniq.len();
-        let pad = 2;
-        let max_side = ctx.input(|i| i.max_texture_side).max(2048);
-        let (sw, sh) = (cw + pad, ch + pad);
-        let mut cols = ((n as f32).sqrt().ceil() as usize).max(1);
-        while cols > 1 && cols * sw > max_side {
-            cols -= 1;
-        }
-        let rows = n.div_ceil(cols);
-        let (aw, ah) = (cols * sw + pad, (rows * sh + pad).min(max_side));
-        let mut px = vec![Color32::TRANSPARENT; aw * ah];
-        let mut rects = Vec::with_capacity(n);
-        for (i, b) in uniq.iter().enumerate() {
-            let (x0, y0) = (pad + (i % cols) * sw, pad + (i / cols) * sh);
-            let [bw, bh] = b.size();
-            for y in 0..bh.min(ch) {
-                if y0 + y >= ah {
-                    break;
-                }
-                for x in 0..bw.min(cw) {
-                    px[(y0 + y) * aw + x0 + x] = b.image.pixels()[y * bw + x];
-                }
-            }
-            rects.push(Rect::from_min_max(
-                pos2(x0 as f32 / aw as f32, y0 as f32 / ah as f32),
-                pos2((x0 + cw) as f32 / aw as f32, (y0 + ch) as f32 / ah as f32),
-            ));
-        }
-        let opts = TextureOptions {
-            magnification: TextureFilter::Linear,
-            minification: TextureFilter::Linear,
-            wrap_mode: TextureWrapMode::ClampToEdge,
-            mipmap_mode: Some(TextureFilter::Linear),
-        };
-        let tex = ctx.load_texture("xmsol-win-butterflies", ColorImage::new([aw, ah], px), opts);
-        Atlas {
-            tex,
-            cards: slot_of.iter().map(|&i| rects[i]).collect(),
-            back: rects[n - 1],
-        }
-    }
 }
 
 /// The card's triangles in UV, each panel's polygon split into a fan and each triangle into
@@ -608,7 +536,10 @@ impl WinAnimation for Butterflies {
             return;
         }
         if self.atlas.is_none() {
-            self.atlas = Some(self.build_atlas(env.ctx));
+            self.atlas = self
+                .setup
+                .as_ref()
+                .map(|s| Atlas::build(env.ctx, s, "xmsol-win-butterflies"));
         }
         let (Some(setup), Some(atlas)) = (&self.setup, &self.atlas) else {
             return;
