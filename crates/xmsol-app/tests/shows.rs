@@ -375,6 +375,10 @@ fn nothing_sticks_out_of_cards_seen_from_the_edge() {
         });
         for c in ctx.tessellate(out.shapes, 1.0) {
             if let egui::epaint::Primitive::Mesh(m) = c.primitive {
+                // the soft shadows are one picture as large as the board
+                if m.calc_bounds() == Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 725.0)) {
+                    continue;
+                }
                 for v in m.vertices {
                     assert!(reach.contains(v.pos), "{:?} is outside {reach:?}", v.pos);
                 }
@@ -392,7 +396,9 @@ fn frame_cost_with_four_decks() {
     for (name, make) in SHOWS {
         let mut f = make();
         f.start(setup(208, [1920, 1000], [110, 150], 2, 1.0));
-        for _ in 0..(7.0 / FIXED_DT) as usize {
+        // the magician's cards tumble through their arc then
+        let at = if name == "magician" { 13.0 } else { 7.0 };
+        for _ in 0..(at / FIXED_DT) as usize {
             f.step(FIXED_DT);
         }
         let mut total = Duration::ZERO;

@@ -12,6 +12,7 @@ use egui::{Pos2, pos2, vec2};
 use super::atlas::Atlas;
 use super::card_bitmap::CardBitmap;
 use super::origami::{V3, add, cross, dot, normalize, scale, sub};
+use super::soft_shadow::SoftShadow;
 use super::{PaintEnv, WinSetup};
 
 /// Direction toward the light, in view coordinates.
@@ -22,6 +23,8 @@ const THIN: f32 = 0.2;
 const GRID: (usize, usize) = (2, 3);
 /// Darkest shadow (alpha).
 const SHADOW: f32 = 46.0;
+/// The same for soft shadows (0 to 1): they do not add up where cards overlap.
+const SOFT_SHADOW: f32 = 0.45;
 
 pub fn smooth(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
@@ -468,13 +471,32 @@ impl Props {
 
     /// Add the shadow the card casts on the table (`z = 0`).
     pub fn shadow(&self, mesh: &mut Mesh, env: &PaintEnv<'_>, view: &View, pose: &Pose) {
-        let [w, h] = self.card();
         let base = mesh.vertices.len() as u32;
+        let (outline, dark) = self.cast(view, pose);
+        let col = Color32::from_black_alpha(dark as u8);
+        for p in outline {
+            mesh.colored_vertex(point(env, p), col);
+        }
+        for k in 1..7 {
+            mesh.add_triangle(base, base + k, base + k + 1);
+        }
+    }
+
+    /// The same shadow, for a soft one that all cards share.
+    pub fn soft_shadow(&self, shadows: &mut SoftShadow, view: &View, pose: &Pose) {
+        let (o, dark) = self.cast(view, pose);
+        for k in 1..7 {
+            shadows.triangle([o[0], o[k], o[k + 1]], SOFT_SHADOW * dark / SHADOW);
+        }
+    }
+
+    /// Outline of the card's shadow on the board and its darkness (0 to 255).
+    fn cast(&self, view: &View, pose: &Pose) -> ([[f32; 2]; 8], f32) {
+        let [w, h] = self.card();
         let fade = 1.0 / (1.0 + pose.pos[2].max(0.0) / (2.0 * h));
-        let col = Color32::from_black_alpha((SHADOW * fade) as u8);
         // cut corners, or they would show past the round corners of the card
         let (cx, cy) = (0.5 - 0.09, 0.5 - 0.09 * w / h);
-        for (u, v) in [
+        let outline = [
             (-cx, -0.5),
             (cx, -0.5),
             (0.5, -cy),
@@ -483,19 +505,17 @@ impl Props {
             (-cx, 0.5),
             (-0.5, cy),
             (-0.5, -cy),
-        ] {
+        ]
+        .map(|(u, v)| {
             let p = add(
                 pose.pos,
                 pose.rot
                     .apply([u * w * pose.scale, v * h * pose.scale, 0.0]),
             );
             let z = p[2].max(0.0);
-            let on = [p[0] + 0.3 * z, p[1] + 0.25 * z, 0.0];
-            mesh.colored_vertex(point(env, view.project(on)), col);
-        }
-        for k in 1..7 {
-            mesh.add_triangle(base, base + k, base + k + 1);
-        }
+            view.project([p[0] + 0.3 * z, p[1] + 0.25 * z, 0.0])
+        });
+        (outline, SHADOW * fade)
     }
 }
 

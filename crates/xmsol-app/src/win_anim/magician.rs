@@ -4,10 +4,11 @@
 
 use std::f32::consts::{PI, TAU};
 
-use egui::{Mesh, Painter, Shape};
+use egui::Painter;
 
 use super::origami::add;
 use super::scene::{self, Pose, Props, Rot, Show, View, smooth};
+use super::soft_shadow::SoftShadow;
 use super::{AnimState, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
 
 pub const INFO: WinAnimInfo = WinAnimInfo {
@@ -80,6 +81,7 @@ pub struct Magician {
     /// Seconds the rosette takes for its one turn, until it closes.
     rosette_time: f32,
     end: f32,
+    shadows: SoftShadow,
 }
 
 impl Magician {
@@ -437,19 +439,16 @@ impl WinAnimation for Magician {
             }
         }
         lights.paint(painter);
-        let mut shadows = Mesh::default();
+        self.shadows.begin(props.canvas(), props.card()[1] / 28.0);
         let mut shapes = Vec::new();
         for &i in &order {
-            // squared-up cards share one shadow
-            if i % 4 == 0 || self.poses[i].pos[2] > 0.1 * props.card()[1] {
-                props.shadow(&mut shadows, env, view, &self.poses[i]);
-            }
+            props.soft_shadow(&mut self.shadows, view, &self.poses[i]);
             // among so many cards, one seen exactly from the edge is only a broken line
             if props.shows(view, &self.poses[i]) > 0.035 {
                 props.draw(&mut shapes, env, view, self.card_at(i), &self.poses[i]);
             }
         }
-        painter.add(Shape::mesh(shadows));
+        self.shadows.paint(painter, env);
         painter.extend(shapes);
     }
 }
