@@ -4981,7 +4981,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xmsol-app"
-version = "1.0.1"
+version = "1.0.3"
 dependencies = [
  "dirs",
  "eframe",
@@ -5006,7 +5006,7 @@ dependencies = [
 
 [[package]]
 name = "xmsol-core"
-version = "1.0.1"
+version = "1.0.3"
 dependencies = [
  "proptest",
  "serde_json",
@@ -5015,7 +5015,7 @@ dependencies = [
 
 [[package]]
 name = "xmsol-i18n"
-version = "1.0.1"
+version = "1.0.3"
 dependencies = [
  "encoding_rs",
  "fluent-bundle",
@@ -5027,7 +5027,7 @@ dependencies = [
 
 [[package]]
 name = "xmsol-rules"
-version = "1.0.1"
+version = "1.0.3"
 dependencies = [
  "proptest",
  "serde_json",
@@ -5037,7 +5037,7 @@ dependencies = [
 
 [[package]]
 name = "xmsol-store"
-version = "1.0.1"
+version = "1.0.3"
 dependencies = [
  "directories",
  "proptest",
