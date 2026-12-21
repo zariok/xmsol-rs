@@ -279,6 +279,81 @@ fn all_cranes_fly_off_once_their_time_is_up() {
 }
 
 #[test]
+fn no_card_of_the_magician_jumps_or_pops_out_of_the_turning_ribbon() {
+    for n in [52, 156] {
+        let mut f = Magician::default();
+        f.start(setup(n, [1200, 725], CARD, 7, 1.0));
+        let mut last = f.poses();
+        while f.step(FIXED_DT) == AnimState::Running {
+            let now = f.poses();
+            for (i, (a, b)) in last.iter().zip(&now).enumerate() {
+                // the long side of a card never swings round within one step
+                let side = |p: &Pose| p.rot.apply([0.0, 1.0, 0.0]);
+                let (a, b) = (side(a), side(b));
+                let cos = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+                assert!(cos > 0.99, "{n}: card {i} jumps at {}", f.time());
+            }
+            last = now;
+            // both turns of the ribbon: no card lies on both of its neighbours
+            if (6.7..10.0).contains(&f.time()) {
+                let mut place = vec![0; n];
+                for (k, i) in f.draw_order().into_iter().enumerate() {
+                    place[i] = k;
+                }
+                let peaks = place
+                    .windows(3)
+                    .filter(|w| w[1] > w[0] && w[1] > w[2])
+                    .count();
+                assert_eq!(peaks, 0, "{n}: at {}", f.time());
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_sticks_out_of_cards_seen_from_the_edge() {
+    let ctx = Context::default();
+    let lib = ThemeLibrary::new(None);
+    let cp = CardPainter::new(&ctx, lib.resolve(&ThemeSelection::with_theme("classic")));
+    let layer = LayerId::new(Order::Foreground, Id::unique("spikes-test"));
+    let mut f = Magician::default();
+    f.start(setup(156, [1200, 725], CARD, 7, 1.0));
+    // the arc, where every card passes its edge-on moments
+    for _ in 0..(11.6 / FIXED_DT) as usize {
+        f.step(FIXED_DT);
+    }
+    for _ in 0..60 {
+        for _ in 0..5 {
+            f.step(FIXED_DT);
+        }
+        let mut out = ctx.run_ui(RawInput::default(), |_| {
+            let painter = Painter::new(ctx.clone(), layer, Rect::EVERYTHING);
+            let env = PaintEnv {
+                ctx: &ctx,
+                cp: &cp,
+                origin: Pos2::ZERO,
+                ppp: 1.0,
+            };
+            f.paint(&painter, &env);
+        });
+        out.textures_delta.clear();
+        let reach = f.poses().iter().fold(Rect::NOTHING, |r, p| {
+            r.union(Rect::from_center_size(
+                Pos2::new(600.0 + p.pos[0], 362.5 + p.pos[1]),
+                egui::Vec2::splat(400.0),
+            ))
+        });
+        for c in ctx.tessellate(out.shapes, 1.0) {
+            if let egui::epaint::Primitive::Mesh(m) = c.primitive {
+                for v in m.vertices {
+                    assert!(reach.contains(v.pos), "{:?} is outside {reach:?}", v.pos);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn frame_cost_with_four_decks() {
     let ctx = Context::default();
     let lib = ThemeLibrary::new(None);

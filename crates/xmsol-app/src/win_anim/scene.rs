@@ -17,7 +17,7 @@ use super::{PaintEnv, WinSetup};
 /// Direction toward the light, in view coordinates.
 const LIGHT: V3 = [-0.35, -0.45, 0.82];
 /// Cards seen flatter than this (cosine) get a drawn outline as well.
-const THIN: f32 = 0.3;
+const THIN: f32 = 0.2;
 /// Every card is split into this many quads, so perspective looks right.
 const GRID: (usize, usize) = (2, 3);
 /// Darkest shadow (alpha).
@@ -414,20 +414,56 @@ impl Props {
             }
         }
         out.push(Shape::mesh(mesh));
-        // nearly edge-on: a smooth line in the card's own colour keeps it from breaking up
-        if n[2].abs() < THIN {
+        // nearly edge-on: smooth lines in the card's own colour along its long sides keep it
+        // from breaking up. Not a closed outline: where that turns at the sharp corners of a
+        // sliver, the joint sticks out far across the board.
+        let thin = 1.0 - self.shows(view, pose) / THIN;
+        if thin > 0.0 {
             let t = if facing {
                 self.tints[i]
             } else {
                 self.back_tint
             };
             let [r, g, bl] = t.map(|v| (v * shade) as u8);
-            let c = corner(1.0, 1.0);
-            out.push(Shape::closed_line(
-                [a, b, c, d].map(|p| point(env, p)).to_vec(),
-                Stroke::new(1.0 / env.ppp, Color32::from_rgb(r, g, bl)),
-            ));
+            let col = Color32::from_rgba_unmultiplied(r, g, bl, (thin * 255.0) as u8);
+            let long = |p: [f32; 2], q: [f32; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
+            // from one round corner to the next
+            let (lo, hi) = (0.06, 0.94);
+            let sides = if long(a, b) > long(a, d) {
+                [[(lo, 0.0), (hi, 0.0)], [(lo, 1.0), (hi, 1.0)]]
+            } else {
+                [[(0.0, lo), (0.0, hi)], [(1.0, lo), (1.0, hi)]]
+            };
+            for side in sides {
+                out.push(Shape::line_segment(
+                    side.map(|(u, v)| point(env, corner(u, v))),
+                    Stroke::new(1.0 / env.ppp, col),
+                ));
+            }
         }
+    }
+
+    /// The share of the card's area that is seen: 0 exactly from the edge, about 1 from
+    /// straight above.
+    pub fn shows(&self, view: &View, pose: &Pose) -> f32 {
+        self.signed_area(view, pose).abs()
+    }
+
+    /// Is the face seen, not the back?
+    pub fn faces_viewer(&self, view: &View, pose: &Pose) -> bool {
+        self.signed_area(view, pose) >= 0.0
+    }
+
+    fn signed_area(&self, view: &View, pose: &Pose) -> f32 {
+        let [w, h] = self.card().map(|v| v * pose.scale);
+        let at = |x: f32, y: f32| view.project(add(pose.pos, pose.rot.apply([x, y, 0.0])));
+        let (a, b, d) = (
+            at(-w / 2.0, -h / 2.0),
+            at(w / 2.0, -h / 2.0),
+            at(-w / 2.0, h / 2.0),
+        );
+        let area = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
+        area / (w * h).max(1.0)
     }
 
     /// Add the shadow the card casts on the table (`z = 0`).
@@ -461,6 +497,169 @@ impl Props {
             mesh.add_triangle(base, base + k, base + k + 1);
         }
     }
+}
+
+/// The order to draw cards of `card` pixels in, the farthest first.
+///
+/// The height of the middles is enough for cards lying flat. Tilted cards that overlap are
+/// compared where they overlap: there one can be in front although its middle is lower.
+pub fn paint_order(view: &View, card: [f32; 2], poses: &[Pose]) -> Vec<usize> {
+    let n = poses.len();
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| {
+        let z = |i: usize| view.dir(poses[i].pos)[2];
+        z(a).total_cmp(&z(b)).then(a.cmp(&b))
+    });
+    let flat: Vec<bool> = poses
+        .iter()
+        .map(|p| view.dir(p.normal())[2].abs() > 0.9999)
+        .collect();
+    if flat.iter().all(|&f| f) {
+        return order;
+    }
+    let seen: Vec<Seen> = poses.iter().map(|p| Seen::new(view, card, p)).collect();
+    // how strongly other cards still to be drawn belong behind each card
+    let mut behind = vec![0.0f32; n];
+    let mut over: Vec<Vec<(usize, f32)>> = vec![Vec::new(); n];
+    let mut add_pair = |back: usize, front: usize, weight: f32| {
+        behind[front] += weight;
+        over[back].push((front, weight));
+    };
+    let mut last_flat = None;
+    for (k, &a) in order.iter().enumerate() {
+        if flat[a] {
+            // flat cards keep the order of their heights
+            if let Some(l) = last_flat.replace(a) {
+                add_pair(l, a, 1.0e6);
+            }
+        }
+        for &b in &order[k + 1..] {
+            if flat[a] && flat[b] {
+                continue;
+            }
+            let d = seen[a].in_front_of(&seen[b]);
+            if d > 0.0 {
+                add_pair(b, a, d);
+            } else if d < 0.0 {
+                add_pair(a, b, -d);
+            }
+        }
+    }
+    // take the card with the least behind it; cards that pass through each other may leave
+    // no perfect order
+    let mut out = Vec::with_capacity(n);
+    while !order.is_empty() {
+        let mut best = 0;
+        for k in 1..order.len() {
+            if behind[order[best]] <= 1.0e-3 {
+                break;
+            }
+            if behind[order[k]] < behind[order[best]] {
+                best = k;
+            }
+        }
+        let i = order.remove(best);
+        for &(front, w) in &over[i] {
+            behind[front] -= w;
+        }
+        out.push(i);
+    }
+    out
+}
+
+/// A card as it appears on the board, for comparing depths.
+struct Seen {
+    quad: [[f32; 2]; 4],
+    lo: [f32; 2],
+    hi: [f32; 2],
+    /// Nearness at a board pixel: `n[0] + n[1] * x + n[2] * y` (it is linear on the board for
+    /// a flat card, perspective included); `None` for a card seen exactly from the edge.
+    near: Option<[f32; 3]>,
+}
+
+impl Seen {
+    fn new(view: &View, card: [f32; 2], pose: &Pose) -> Seen {
+        let at = |u: f32, v: f32| {
+            let p = [u * card[0] * pose.scale, v * card[1] * pose.scale, 0.0];
+            add(pose.pos, pose.rot.apply(p))
+        };
+        let w = [at(-0.5, -0.5), at(0.5, -0.5), at(0.5, 0.5), at(-0.5, 0.5)];
+        let quad = w.map(|p| view.project(p));
+        // height of a point as if seen straight on, in pixels at the board
+        let h = w.map(|p| {
+            let z = view.dir(p)[2].min(view.eye * 0.8);
+            view.eye * z / (view.eye - z)
+        });
+        let (a, b, d) = (quad[0], quad[1], quad[3]);
+        let (e, f) = ([b[0] - a[0], b[1] - a[1]], [d[0] - a[0], d[1] - a[1]]);
+        let det = e[0] * f[1] - e[1] * f[0];
+        let near = (det.abs() > 1.0).then(|| {
+            let (p, q) = (h[1] - h[0], h[3] - h[0]);
+            let gx = (p * f[1] - q * e[1]) / det;
+            let gy = (q * e[0] - p * f[0]) / det;
+            [h[0] - gx * a[0] - gy * a[1], gx, gy]
+        });
+        let side = |f: fn(f32, f32) -> f32, k: usize| quad.iter().map(|p| p[k]).reduce(f).unwrap();
+        Seen {
+            quad,
+            lo: [side(f32::min, 0), side(f32::min, 1)],
+            hi: [side(f32::max, 0), side(f32::max, 1)],
+            near,
+        }
+    }
+
+    /// Volume between the cards over the part where they overlap: positive if this card is in
+    /// front, 0 if they do not overlap.
+    fn in_front_of(&self, o: &Seen) -> f32 {
+        if (0..2).any(|k| self.lo[k] >= o.hi[k] || o.lo[k] >= self.hi[k]) {
+            return 0.0;
+        }
+        let (Some(a), Some(b)) = (self.near, o.near) else {
+            return 0.0;
+        };
+        let common = clip(&self.quad, &o.quad);
+        let (mut area, mut c) = (0.0, [0.0; 2]);
+        for k in 1..common.len().saturating_sub(1) {
+            let (p, q, r) = (common[0], common[k], common[k + 1]);
+            let t = ((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])).abs() / 2.0;
+            area += t;
+            for j in 0..2 {
+                c[j] += t * (p[j] + q[j] + r[j]) / 3.0;
+            }
+        }
+        if area < 0.5 {
+            return 0.0;
+        }
+        // the difference is linear, so its mean is its value at the centre of the overlap
+        (a[0] - b[0]) * area + (a[1] - b[1]) * c[0] + (a[2] - b[2]) * c[1]
+    }
+}
+
+/// The part of the convex polygon `a` inside the convex quad `b`.
+fn clip(a: &[[f32; 2]; 4], b: &[[f32; 2]; 4]) -> Vec<[f32; 2]> {
+    let cross = |p: [f32; 2], q: [f32; 2], r: [f32; 2]| {
+        (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    };
+    let turn = (cross(b[0], b[1], b[2]) + cross(b[0], b[2], b[3])).signum();
+    let mut poly = a.to_vec();
+    let mut next = Vec::with_capacity(8);
+    for k in 0..4 {
+        let (p, q) = (b[k], b[(k + 1) % 4]);
+        next.clear();
+        for j in 0..poly.len() {
+            let (s, e) = (poly[j], poly[(j + 1) % poly.len()]);
+            let (ds, de) = (turn * cross(p, q, s), turn * cross(p, q, e));
+            if ds >= 0.0 {
+                next.push(s);
+            }
+            if (ds >= 0.0) != (de >= 0.0) {
+                let t = ds / (ds - de);
+                next.push([s[0] + (e[0] - s[0]) * t, s[1] + (e[1] - s[1]) * t]);
+            }
+        }
+        std::mem::swap(&mut poly, &mut next);
+    }
+    poly
 }
 
 /// An empty set of lights; `glow` keeps their texture.
@@ -536,6 +735,40 @@ mod tests {
 
     fn close(a: V3, b: V3) -> bool {
         dist(a, b) < 1e-3
+    }
+
+    #[test]
+    fn overlapping_tilted_cards_are_drawn_by_depth_where_they_overlap() {
+        let view = View::top([1000.0, 800.0], 2000.0);
+        let card = [100.0, 140.0];
+        let at = |x: f32, z: f32, a: f32| Pose {
+            pos: [x, 0.0, z],
+            rot: Rot::about([0.0, 1.0, 0.0], a),
+            scale: 1.0,
+        };
+        // parallel cards leaning like books: the one in front has the lower middle
+        for lean in [1.0f32, -1.0] {
+            let (a, b) = (at(0.0, 3.0, lean), at(15.0, 0.0, lean));
+            let order = paint_order(&view, card, &[a, b]);
+            // on the line of sight through both, the greater height is in front
+            let height = |p: &Pose, x: f32| {
+                let n = view.dir(p.normal());
+                p.pos[2] - n[0] / n[2] * (x - p.pos[0])
+            };
+            let front = usize::from(height(&b, 7.0) > height(&a, 7.0));
+            assert_eq!(order[1], front, "lean {lean}");
+        }
+        // flat cards keep the order of their heights, and every card is drawn once
+        let deck: Vec<Pose> = (0..20).map(|i| at(0.0, 20.0 - i as f32, 0.0)).collect();
+        assert_eq!(
+            paint_order(&view, card, &deck),
+            (0..20).rev().collect::<Vec<_>>()
+        );
+        let mut mixed = deck;
+        mixed.extend((0..30).map(|i| at(8.0 * i as f32, 30.0, 0.2 * i as f32)));
+        let mut order = paint_order(&view, card, &mixed);
+        order.sort_unstable();
+        assert_eq!(order, (0..50).collect::<Vec<_>>());
     }
 
     #[test]

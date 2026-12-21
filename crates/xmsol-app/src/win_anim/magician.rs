@@ -7,7 +7,7 @@ use std::f32::consts::{PI, TAU};
 use egui::{Mesh, Painter, Shape};
 
 use super::origami::add;
-use super::scene::{Pose, Props, Rot, Show, View, smooth};
+use super::scene::{self, Pose, Props, Rot, Show, View, smooth};
 use super::{AnimState, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
 
 pub const INFO: WinAnimInfo = WinAnimInfo {
@@ -76,10 +76,17 @@ pub struct Magician {
     /// Size of the cards during the routine.
     size: f32,
     time: f32,
+    /// Seconds the rosette takes for its one turn, until it closes.
+    rosette_time: f32,
     end: f32,
 }
 
 impl Magician {
+    /// Simulated seconds since the start.
+    pub fn time(&self) -> f32 {
+        self.time
+    }
+
     /// The forms of the routine in order (tests).
     pub fn forms(&self) -> Vec<Form> {
         self.acts.iter().map(|a| a.to).collect()
@@ -141,9 +148,8 @@ impl Magician {
                 }
             }
             Form::Rosette => {
-                let act = self.acts.iter().find(|a| a.to == Form::Rosette);
-                let t = (self.time - act.map_or(0.0, |a| a.start)).max(0.0);
-                let a = i as f32 / n as f32 * TAU + 0.9 * t;
+                let t = self.rosette_age(self.time);
+                let a = self.rosette_angle(i, self.time);
                 let r = (0.5 * canvas[1] - 0.55 * ch)
                     .min(canvas[0] * 0.4)
                     .min(ch * 1.6);
@@ -155,6 +161,19 @@ impl Magician {
                 }
             }
         }
+    }
+
+    fn rosette_age(&self, time: f32) -> f32 {
+        let act = self.acts.iter().find(|a| a.to == Form::Rosette);
+        (time - act.map_or(0.0, |a| a.start)).max(0.0)
+    }
+
+    /// How far card `i` of the rosette is turned: from half a turn left to half a turn right,
+    /// and on as the rosette turns.
+    fn rosette_angle(&self, i: usize, time: f32) -> f32 {
+        let f = i as f32 / self.poses.len().max(1) as f32;
+        // evenly from the first card to the last, so that the deck opens in one sweep
+        (f - 0.5) * TAU + TAU * self.rosette_age(time) / self.rosette_time
     }
 
     fn pose_of(&self, i: usize) -> Pose {
@@ -178,10 +197,47 @@ impl Magician {
                     self.pose_in(from, i)
                 };
                 pose = self.on_the_way(from, act.way, &start, &to, t);
+                // The rosette turns while cards join and leave it. Follow its angle: the
+                // shortest way there changes sides on the way.
+                let turned = |a: f32| Rot::about([0.0, 0.0, 1.0], a);
+                if act.to == Form::Rosette {
+                    pose.rot = turned(self.rosette_angle(i, self.time) * smooth(t));
+                } else if from == Form::Rosette {
+                    // it has made one whole turn, so no card has more than half a turn to go
+                    let left = self.rosette_angle(i, self.time) - TAU;
+                    pose.rot = turned(left * (1.0 - smooth(t)));
+                }
             }
             from = act.to;
         }
         pose
+    }
+
+    /// The order to draw the cards in, the lowest first.
+    pub fn draw_order(&self) -> Vec<usize> {
+        let (Some(props), Some(view)) = (&self.props, &self.view) else {
+            return vec![];
+        };
+        let act = self.acts.iter().rev().find(|a| self.time >= a.start);
+        let Some(Act {
+            to: Form::Ribbon { over },
+            way: Way::Turn,
+            ..
+        }) = act
+        else {
+            return scene::paint_order(view, props.card(), &self.poses);
+        };
+        // A turning ribbon: face up each card lies on the one to its left, face down on the one
+        // to its right. The cards already turned lean over those that are not.
+        let n = self.poses.len();
+        let up = |i: &usize| props.faces_viewer(view, &self.poses[*i]);
+        let faces = (0..n).filter(up);
+        let backs = (0..n).rev().filter(|i| !up(i));
+        if *over {
+            faces.chain(backs).collect()
+        } else {
+            backs.chain(faces).collect()
+        }
     }
 
     fn on_the_way(&self, from: Form, way: Way, a: &Pose, b: &Pose, t: f32) -> Pose {
@@ -194,8 +250,14 @@ impl Magician {
             Way::Turn => {
                 let e = smooth(t);
                 let mut p = a.blend(b, e);
-                // about the long edge, always the same way round
-                p.rot = Rot::about([0.0, 1.0, 0.0], PI * e).after(a.rot);
+                // about the card's own long side, so it ends exactly as it will lie; the edge
+                // that no neighbour covers comes up first
+                let way = if from == (Form::Ribbon { over: true }) {
+                    -PI
+                } else {
+                    PI
+                };
+                p.rot = a.rot.after(Rot::about([0.0, 1.0, 0.0], way * e));
                 p.pos = add(p.pos, [0.0, 0.0, 0.5 * cw * (e * PI).sin()]);
                 p
             }
@@ -283,7 +345,9 @@ impl WinAnimation for Magician {
         if length > 1.2 {
             act(Form::Deck(side, 0.2), Way::Arc, 0.7, 1.5, false, 0.15);
         }
-        act(Form::Rosette, Way::Slide, 0.7, 0.8, false, 1.9 * length);
+        let (each, spread, hold) = (0.7, 0.8, 1.9 * length);
+        act(Form::Rosette, Way::Slide, each, spread, false, hold);
+        self.rosette_time = each + spread + hold;
         // below the prompt that follows
         act(Form::Deck(0.0, CLOSE), Way::Slide, 0.55, 0.5, true, 1.0);
         self.end = t;
@@ -322,12 +386,7 @@ impl WinAnimation for Magician {
         let (Some(props), Some(view)) = (&self.props, &self.view) else {
             return;
         };
-        let mut order: Vec<usize> = (0..self.poses.len()).collect();
-        order.sort_by(|&a, &b| {
-            self.poses[a].pos[2]
-                .total_cmp(&self.poses[b].pos[2])
-                .then(a.cmp(&b))
-        });
+        let order = self.draw_order();
         // the squared-up deck shimmers at the end
         let last = self
             .acts
@@ -365,7 +424,10 @@ impl WinAnimation for Magician {
             if i % 4 == 0 || self.poses[i].pos[2] > 0.1 * props.card()[1] {
                 props.shadow(&mut shadows, env, view, &self.poses[i]);
             }
-            props.draw(&mut shapes, env, view, i, &self.poses[i]);
+            // among so many cards, one seen exactly from the edge is only a broken line
+            if props.shows(view, &self.poses[i]) > 0.035 {
+                props.draw(&mut shapes, env, view, i, &self.poses[i]);
+            }
         }
         painter.add(Shape::mesh(shadows));
         painter.extend(shapes);
