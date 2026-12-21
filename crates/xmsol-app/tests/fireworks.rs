@@ -7,7 +7,8 @@ use egui::{Color32, ColorImage, Context, Id, LayerId, Order, Painter, Pos2, RawI
 use xmsol_app::theme::{CardFace, CardPainter, Suit, ThemeLibrary, ThemeSelection};
 use xmsol_app::win_anim::card_bitmap::CardBitmap;
 use xmsol_app::win_anim::fireworks::{
-    Burst, CLIMB, DAWN, Fireworks, Stage, launch_times, suit_outline,
+    CLIMB, Colors, DAWN, DROP, Fireworks, PAUSE, Sequence, Stage, Style, in_suit, schedule,
+    suit_outline,
 };
 use xmsol_app::win_anim::{
     AnimState, FIXED_DT, LaunchCard, PaintEnv, Rng, WinAnimation, WinOptions, WinSetup, choose,
@@ -72,18 +73,54 @@ fn is_offered_as_a_win_animation() {
 }
 
 #[test]
-fn launches_are_in_order_and_end_with_a_finale() {
-    let mut rng = Rng::new(3);
-    for n in [1, 9, 52, 104, 208] {
-        let t = launch_times(n, &mut rng);
-        assert_eq!(t.len(), n);
-        assert_eq!(t[0], 0.0);
-        assert!(t.windows(2).all(|w| w[0] <= w[1]), "{n}: {t:?}");
-        assert!(*t.last().unwrap() <= 16.0, "{n}");
+fn the_show_starts_slowly_and_ends_in_a_grand_finale() {
+    let canvas = [1280.0, 720.0];
+    for (n, seed) in [(1, 1), (5, 2), (52, 3), (104, 4), (208, 5)] {
+        let mut rng = Rng::new(seed);
+        let s = schedule(n, canvas, &mut rng);
+        assert_eq!(s.len(), n);
+        assert_eq!(s[0].launch, 0.0);
+        assert!(s.windows(2).all(|w| w[0].launch <= w[1].launch), "{n}");
+        for x in &s {
+            let climb = x.burst_time - x.launch - DROP;
+            assert!(
+                climb >= CLIMB.0 - 1e-3 && climb <= CLIMB.1 + 1e-3,
+                "{n}: {climb}"
+            );
+            assert!(x.at[1] < x.pad[1], "{n}: bursts above its launch spot");
+        }
     }
-    // the last fifth goes up within a second and a half
-    let t = launch_times(52, &mut rng);
-    assert!(t[51] - t[52 - 10] <= 1.4 + 1e-3, "{:?}", &t[40..]);
+    let mut rng = Rng::new(9);
+    let s = schedule(52, canvas, &mut rng);
+    let mut bursts: Vec<f32> = s.iter().map(|x| x.burst_time).collect();
+    bursts.sort_by(f32::total_cmp);
+    // single opening shells, a long pause apart
+    assert!(s.iter().filter(|x| x.sequence == Sequence::Opening).count() >= 2);
+    assert!(bursts[1] - bursts[0] >= PAUSE.0 - 0.1, "{bursts:?}");
+    // the finale fires the last quarter or more in a few seconds, then the salute together
+    let finale: Vec<f32> = s
+        .iter()
+        .filter(|x| x.sequence == Sequence::Finale)
+        .map(|x| x.burst_time)
+        .collect();
+    assert!(finale.len() >= 13, "{}", finale.len());
+    let span = finale.iter().copied().fold(0.0, f32::max)
+        - finale.iter().copied().fold(f32::MAX, f32::min);
+    assert!(span <= 8.0);
+    let opening_rate = 3.0 / (bursts[2] - bursts[0]);
+    let finale_rate = finale.len() as f32 / span;
+    assert!(
+        finale_rate > 3.0 * opening_rate,
+        "{opening_rate} {finale_rate}"
+    );
+    let salute: Vec<f32> = s
+        .iter()
+        .filter(|x| x.sequence == Sequence::Salute)
+        .map(|x| x.burst_time)
+        .collect();
+    assert_eq!(salute.len(), 5);
+    assert!(salute.iter().all(|&t| t == salute[0]));
+    assert_eq!(salute[0], *bursts.last().unwrap());
 }
 
 #[test]
@@ -103,64 +140,86 @@ fn same_seed_same_show() {
 }
 
 #[test]
-fn cards_climb_into_the_sky_then_burst() {
+fn cards_drop_to_the_bottom_then_climb_and_burst() {
     let (w, h) = (1280.0_f32, 720.0_f32);
     let mut f = started(52, 9);
     let mut peak = 0;
+    let mut last_y = vec![f32::MAX; 52];
     while f.step(FIXED_DT) == AnimState::Running {
         let t = f.time();
         for r in f.rockets() {
-            let age = t - r.launch;
+            let age = t - r.slot.launch;
             match r.stage {
                 Stage::Waiting => assert!(age < 0.0),
+                Stage::Dropping => assert!((0.0..DROP + 1e-4).contains(&age)),
                 Stage::Climbing => {
-                    assert!(age >= 0.0 && age < r.burst_after + 1e-4, "card {}", r.card);
-                    assert!((0.0..=w).contains(&r.pos[0]) && (0.0..=h).contains(&r.pos[1]));
+                    assert!(
+                        age >= DROP - 1e-4 && t < r.slot.burst_time + 1e-4,
+                        "card {}",
+                        r.card
+                    );
+                    // always going up
+                    assert!(r.pos[1] <= last_y[r.card] + 1e-3, "card {} sank", r.card);
+                    last_y[r.card] = r.pos[1];
                 }
-                Stage::Burst => assert!(age >= r.burst_after - 1e-4),
+                Stage::Burst => assert!(t >= r.slot.burst_time - 1e-4),
             }
-            assert!(r.burst_after <= r.climb && r.climb <= CLIMB.1);
+            if r.stage != Stage::Waiting {
+                assert!((0.0..=w).contains(&r.pos[0]) && (0.0..=h).contains(&r.pos[1]));
+            }
         }
         peak = peak.max(f.spark_count());
     }
     assert!(f.rockets().iter().all(|r| r.stage == Stage::Burst));
-    assert!(peak > 500, "{peak}");
-    // the bursts are in the middle of the board
-    let mut f = started(52, 9);
-    let mut at = vec![None; 52];
-    while f.step(FIXED_DT) == AnimState::Running {
-        for r in f.rockets() {
-            if r.stage == Stage::Burst && at[r.card].is_none() {
-                at[r.card] = Some(r.pos);
-            }
-        }
-    }
-    for p in at.into_iter().map(Option::unwrap) {
-        assert!(
-            p[0] > w * 0.1 && p[0] < w * 0.9 && p[1] > h * 0.05 && p[1] < h * 0.7,
-            "{p:?}"
-        );
-    }
+    assert!(peak > 1000, "{peak}");
 }
 
 #[test]
-fn every_kind_of_burst_turns_up() {
-    let mut seen = std::collections::HashSet::new();
-    for seed in 0..6 {
-        for r in started(52, seed).rockets() {
-            seen.insert(format!("{:?}", r.burst));
+fn every_style_colouring_and_sequence_turns_up() {
+    let mut styles = std::collections::HashSet::new();
+    let mut colors = std::collections::HashSet::new();
+    let mut seqs = std::collections::HashSet::new();
+    for seed in 0..8 {
+        let mut rng = Rng::new(seed);
+        for s in schedule(52, [1280.0, 720.0], &mut rng) {
+            styles.insert(s.style);
+            colors.insert(s.colors);
+            seqs.insert(s.sequence);
         }
     }
-    for b in [
-        Burst::Peony,
-        Burst::Chrysanthemum,
-        Burst::Willow,
-        Burst::Ring,
-        Burst::Crossette,
-        Burst::Crackle,
-        Burst::Suit,
+    for s in [
+        Style::Outline,
+        Style::Filled,
+        Style::Double,
+        Style::Streak,
+        Style::Willow,
+        Style::Crackle,
+        Style::Crossette,
+        Style::Pistil,
     ] {
-        assert!(seen.contains(&format!("{b:?}")), "{b:?} never chosen");
+        assert!(styles.contains(&s), "{s:?}");
+    }
+    for c in [
+        Colors::Solid,
+        Colors::Alternating,
+        Colors::Rainbow,
+        Colors::Change,
+        Colors::SilverTips,
+    ] {
+        assert!(colors.contains(&c), "{c:?}");
+    }
+    for q in [
+        Sequence::Opening,
+        Sequence::MirrorPair,
+        Sequence::Chase,
+        Sequence::Fan,
+        Sequence::Ladder,
+        Sequence::WillowCurtain,
+        Sequence::CracklingFront,
+        Sequence::Finale,
+        Sequence::Salute,
+    ] {
+        assert!(seqs.contains(&q), "{q:?}");
     }
 }
 
@@ -171,25 +230,36 @@ fn suit_shapes_fit_the_burst() {
         let pts = suit_outline(s, 90);
         assert_eq!(pts.len(), 90);
         assert!(
-            pts.iter().all(|p| p[0].abs() <= 1.05 && p[1].abs() <= 1.05),
+            pts.iter()
+                .all(|(p, _)| p[0].abs() <= 1.05 && p[1].abs() <= 1.05),
+            "{s:?}"
+        );
+        // evenly round the outline
+        assert!(pts.windows(2).all(|w| w[0].1 < w[1].1), "{s:?}");
+        assert!(in_suit(s, [0.0, 0.0]) || in_suit(s, [0.0, -0.4]), "{s:?}");
+        assert!(
+            !in_suit(s, [0.97, 0.97]) && !in_suit(s, [-0.97, -0.97]),
             "{s:?}"
         );
     }
+    // the stem is part of spades and clubs only
+    assert!(in_suit(Suit::Spade, [0.0, 0.9]) && in_suit(Suit::Club, [0.0, 0.9]));
+    assert!(!in_suit(Suit::Heart, [0.0, 0.9]));
 }
 
 #[test]
 fn the_show_ends_after_the_last_spark_and_the_sky_clears() {
     for (n, seed) in [(1, 1), (52, 2), (104, 3), (208, 4)] {
         let mut f = started(n, seed);
-        let mut dark = 0.0f32;
         let t = run_to_end(&mut f);
-        dark = dark.max(f.night());
+        println!("{n} cards: the show lasts {t:.1}s");
         assert_eq!(f.launched(), n);
         assert_eq!(f.spark_count() + f.shard_count(), 0);
-        assert_eq!(dark, 0.0, "{n}: the sky is clear at the end");
+        assert_eq!(f.night(), 0.0, "{n}: the sky is clear at the end");
         // it ended by itself, well before the safety cap
         assert!(t < f.cap() - 2.0, "{n} cards ended at {t}, cap {}", f.cap());
         assert!(t > DAWN, "{n}");
+        assert!(t < 45.0, "{n} cards: the show lasts {t}s");
     }
     // and the sky is dark in the middle of the show
     let mut f = started(52, 2);
@@ -223,8 +293,14 @@ fn frame_cost_in_a_four_deck_finale() {
     let mut f = Fireworks::default();
     f.start(setup(208, [1920, 1000], [110, 150], 2, 12.0));
     let layer = LayerId::new(Order::Foreground, Id::unique("fireworks-test"));
-    // find the busiest second: run up to the finale
-    for _ in 0..(15.5 / FIXED_DT) as usize {
+    // run into the finale
+    let finale = f
+        .rockets()
+        .iter()
+        .filter(|r| r.slot.sequence == Sequence::Finale)
+        .map(|r| r.slot.burst_time)
+        .fold(f32::MAX, f32::min);
+    for _ in 0..((finale + 1.5) / FIXED_DT) as usize {
         f.step(FIXED_DT);
     }
     let mut total = std::time::Duration::ZERO;

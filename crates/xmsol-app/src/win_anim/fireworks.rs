@@ -1,8 +1,14 @@
-//! Fireworks: the board darkens like a night sky, and the cards rise one after another, slowly
-//! and turning, towards the middle of the board, trailing sparks. Each one bursts at a random
-//! moment near the end of its climb into a firework (one of several kinds, in colours of its
-//! suit) and the card itself breaks into tumbling pieces. A finale sends the last cards up
-//! together; when the last spark has faded the sky clears and the win prompt follows.
+//! Fireworks: the board darkens like a night sky and the cards are fired as shells. Each card
+//! drops from its pile to a launch spot along the bottom of the board, then climbs slowly,
+//! shedding sparks off its sides, and bursts into the shape of its suit: outlined, filled, in
+//! nested rings, as streaking chrysanthemum stars, drooping willow, crackle or crossette, in
+//! one colour, alternating colours, a colour change or a rainbow. The card itself breaks into
+//! tumbling pieces.
+//!
+//! The show is built from sequences taken from real displays (opening shells, mirrored pairs,
+//! a chase across the sky, a fan, a ladder, a willow curtain, a crackling front), starting
+//! slowly with long pauses and coming faster as it goes, into a grand finale and a last salute.
+//! When the last spark has faded the sky clears and the win prompt follows.
 //!
 //! Everything glowing is one additive mesh of soft dots (a colour with zero alpha in egui's
 //! premultiplied blending adds light); the cards and their pieces are drawn from the card atlas.
@@ -23,8 +29,8 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     name_key: "app-win-fireworks",
     name: "Fireworks",
     description_key: "app-win-fireworks-desc",
-    description: "the board turns to night and the cards rise slowly, trailing sparks, then \
-                  burst into fireworks in the colours of their suits",
+    description: "the board turns to night and the cards are fired into the sky, bursting into \
+                  their suits in every colour, faster and faster up to a grand finale",
     make,
 };
 
@@ -32,88 +38,144 @@ fn make() -> Box<dyn WinAnimation> {
     Box::new(Fireworks::default())
 }
 
-/// Seconds of launches per card, and the shortest and longest show (before the finale ends).
-const SHOW_PER_CARD: f32 = 0.2;
-const SHOW_MIN: f32 = 5.0;
-const SHOW_MAX: f32 = 16.0;
-/// Share of the cards that go up together at the end, over [`FINALE_SPAN`] seconds.
-const FINALE_SHARE: f32 = 0.2;
-const FINALE_SPAN: f32 = 1.4;
-/// Seconds a card takes to climb to its burst point.
-pub const CLIMB: (f32, f32) = (1.8, 2.8);
-/// A card bursts this far through its climb (as a share of the climb time).
-const BURST_AT: (f32, f32) = (0.8, 1.0);
-/// Size of a card at the top of its climb.
-const TOP_SCALE: f32 = 0.45;
+/// Seconds a card takes to drop from its pile to its launch spot.
+pub const DROP: f32 = 0.7;
+/// Seconds a shell takes to climb from its launch spot to its burst.
+pub const CLIMB: (f32, f32) = (1.6, 2.2);
+/// Most cards used by the sequences before the finale; the rest go into the finale.
+const MAIN_MAX: usize = 30;
+/// Least share of the cards kept for the finale.
+const FINALE_SHARE: f32 = 0.25;
+/// Pause between two sequences at the start of the show and just before the finale.
+pub const PAUSE: (f32, f32) = (2.0, 0.6);
+/// Length of the finale for `n` of its shells: `base + per * n`, at most `max`.
+const FINALE_LEN: (f32, f32, f32) = (2.5, 0.03, 8.0);
+/// Shells fired together in the closing salute.
+const SALUTE: usize = 5;
+/// Size of a card at its launch spot and at the top of its climb.
+const PAD_SCALE: f32 = 0.75;
+const TOP_SCALE: f32 = 0.42;
 /// Where the bursts are: a share of the board, from the top-left.
-const SKY: Rect = Rect {
-    min: pos2(0.2, 0.15),
-    max: pos2(0.8, 0.6),
+pub const SKY: Rect = Rect {
+    min: pos2(0.12, 0.1),
+    max: pos2(0.88, 0.58),
 };
-/// Burst radius as a share of the board's shorter side.
-const RADIUS: (f32, f32) = (0.26, 0.38);
 /// Slowing of the sparks (1/s), and their fall (shares of the board's shorter side per s²).
 const DRAG: f32 = 1.6;
 const GRAVITY: f32 = 0.3;
-/// Sparks a climbing card trails per second.
-const TRAIL_RATE: f32 = 80.0;
-/// How dark the sky gets (alpha of black over the board), and how fast it darkens and clears.
+/// Sparks a climbing card sheds per second.
+const TRAIL_RATE: f32 = 90.0;
+/// How dark the sky gets (alpha over the board), and how fast it darkens and clears.
 const NIGHT: f32 = 215.0;
 const DUSK: f32 = 0.9;
 pub const DAWN: f32 = 0.9;
 /// No more sparks than this at once.
-const MAX_SPARKS: usize = 30_000;
+const MAX_SPARKS: usize = 40_000;
 /// Rows and columns of pieces a card breaks into.
 const SHARDS: (usize, usize) = (3, 2);
-/// Seconds after the last launch by which the animation is ended regardless.
-const CAP_AFTER: f32 = 12.0;
+/// Seconds after the last burst by which the animation is ended regardless.
+const CAP_AFTER: f32 = 9.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Burst {
-    /// A ball of sparks.
-    Peony,
-    /// A ball of long, streaking sparks that twinkle.
-    Chrysanthemum,
-    /// Golden trails that droop and hang.
+/// How a suit is drawn in sparks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Style {
+    /// The outline of the suit.
+    Outline,
+    /// The whole suit filled with stars.
+    Filled,
+    /// The outline with a smaller one inside, in another colour.
+    Double,
+    /// The outline in long streaking stars that turn to glittering gold (chrysanthemum).
+    Streak,
+    /// The outline in gold stars that droop and hang (willow).
     Willow,
-    /// A tilted ring.
-    Ring,
-    /// A few stars that each split into four.
-    Crossette,
-    /// Sparks that end in crackling pops.
+    /// The outline in stars that end in crackling pops.
     Crackle,
-    /// The card's suit drawn in sparks.
-    Suit,
+    /// The outline in a few bright stars that each split into four (crossette).
+    Crossette,
+    /// The outline round a bright ball in the middle (pistil).
+    Pistil,
+}
+
+/// How a burst is coloured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Colors {
+    Solid,
+    Alternating,
+    Rainbow,
+    /// One colour turning into another.
+    Change,
+    /// One colour with silver tips.
+    SilverTips,
+}
+
+/// The kind of sequence a shell belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Sequence {
+    /// One big shell on its own.
+    Opening,
+    /// Two shells bursting together, mirrored about the middle.
+    MirrorPair,
+    /// A row of small shells bursting one after another across the sky.
+    Chase,
+    /// Shells from one launch spot bursting together in an arc.
+    Fan,
+    /// Shells from one launch spot bursting one above the other.
+    Ladder,
+    /// A row of willows hanging together.
+    WillowCurtain,
+    /// A row of crackling shells together.
+    CracklingFront,
+    /// The barrage at the end, faster and faster.
+    Finale,
+    /// The last shells, all together.
+    Salute,
+}
+
+/// One shell of the show, before cards are given to them.
+#[derive(Clone, Debug)]
+pub struct Slot {
+    pub launch: f32,
+    pub burst_time: f32,
+    /// Launch spot and burst point, in pixels.
+    pub pad: [f32; 2],
+    pub at: [f32; 2],
+    pub style: Style,
+    pub colors: Colors,
+    pub palette: [[u8; 3]; 2],
+    /// Starting hue of a rainbow, `0..1`.
+    pub hue: f32,
+    pub radius: f32,
+    pub sequence: Sequence,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Waiting,
+    Dropping,
     Climbing,
     Burst,
 }
 
 pub struct Rocket {
     pub card: usize,
-    /// Seconds from the start.
-    pub launch: f32,
-    pub climb: f32,
-    /// Seconds after the launch at which it bursts.
-    pub burst_after: f32,
+    pub slot: Slot,
     pub stage: Stage,
-    pub burst: Burst,
     /// Centre of the card on the board, in pixels.
     pub pos: [f32; 2],
     pub angle: f32,
     pub scale: f32,
+    pub suit: Suit,
     from: [f32; 2],
-    ctrl: [f32; 2],
-    to: [f32; 2],
+    climb_ctrl: [f32; 2],
     spin: f32,
-    radius: f32,
-    colors: [[u8; 3]; 2],
-    suit: Suit,
     trail_due: f32,
+}
+
+impl Rocket {
+    fn climb_start(&self) -> f32 {
+        self.slot.launch + DROP
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -163,12 +225,14 @@ struct Shard {
     card_size: [f32; 2],
 }
 
-/// A flash of light where a card burst.
+/// A flash of light where a shell burst.
 struct Flash {
     pos: [f32; 2],
     age: f32,
+    life: f32,
     size: f32,
     color: [u8; 3],
+    strength: f32,
 }
 
 #[derive(Default)]
@@ -211,138 +275,504 @@ fn hash01(mut x: u32) -> f32 {
     (x >> 8) as f32 / (1u32 << 24) as f32
 }
 
-/// Launch times for `n` cards, in order: scattered over the show, then a finale.
-pub fn launch_times(n: usize, rng: &mut Rng) -> Vec<f32> {
+/// A bright colour of hue `h` (`0..1`, wrapping).
+pub fn hue(h: f32) -> [u8; 3] {
+    let h = h.rem_euclid(1.0) * 6.0;
+    let x = 1.0 - (h % 2.0 - 1.0).abs();
+    let (r, g, b) = match h as u32 {
+        0 => (1.0, x, 0.0),
+        1 => (x, 1.0, 0.0),
+        2 => (0.0, 1.0, x),
+        3 => (0.0, x, 1.0),
+        4 => (x, 0.0, 1.0),
+        _ => (1.0, 0.0, x),
+    };
+    // a little white in it, like burning stars
+    [r, g, b].map(|c: f32| (255.0 * (0.25 + 0.75 * c)) as u8)
+}
+
+const STAR_COLORS: [[u8; 3]; 10] = [
+    [255, 50, 50],
+    [255, 140, 30],
+    [255, 205, 60],
+    [150, 255, 60],
+    [40, 230, 120],
+    [60, 220, 255],
+    [80, 120, 255],
+    [175, 85, 255],
+    [255, 90, 190],
+    [225, 232, 255],
+];
+const GOLD: [u8; 3] = [255, 200, 90];
+const AMBER: [u8; 3] = [200, 95, 20];
+const SILVER: [u8; 3] = [255, 252, 240];
+
+fn pick<T: Copy>(w: &[(T, f32)], rng: &mut Rng) -> T {
+    let total: f32 = w.iter().map(|x| x.1).sum();
+    let mut r = rng.range(0.0, total);
+    for &(t, x) in w {
+        if r < x {
+            return t;
+        }
+        r -= x;
+    }
+    w[0].0
+}
+
+fn pick_colors(rng: &mut Rng) -> Colors {
+    const W: [(Colors, f32); 5] = [
+        (Colors::Solid, 20.0),
+        (Colors::Alternating, 25.0),
+        (Colors::Rainbow, 25.0),
+        (Colors::Change, 20.0),
+        (Colors::SilverTips, 10.0),
+    ];
+    pick(&W, rng)
+}
+
+fn pick_style(rng: &mut Rng) -> Style {
+    const W: [(Style, f32); 8] = [
+        (Style::Outline, 18.0),
+        (Style::Filled, 14.0),
+        (Style::Double, 12.0),
+        (Style::Streak, 14.0),
+        (Style::Willow, 8.0),
+        (Style::Crackle, 10.0),
+        (Style::Crossette, 10.0),
+        (Style::Pistil, 12.0),
+    ];
+    pick(&W, rng)
+}
+
+fn two_colors(rng: &mut Rng) -> [[u8; 3]; 2] {
+    let a = rng.below(STAR_COLORS.len());
+    let mut b = rng.below(STAR_COLORS.len() - 1);
+    if b >= a {
+        b += 1;
+    }
+    [STAR_COLORS[a], STAR_COLORS[b]]
+}
+
+/// The look of one sequence: its shells share it unless the sequence varies it.
+#[derive(Clone, Copy)]
+struct Look {
+    style: Style,
+    colors: Colors,
+    palette: [[u8; 3]; 2],
+    hue: f32,
+}
+
+impl Look {
+    fn random(rng: &mut Rng) -> Look {
+        Look {
+            style: pick_style(rng),
+            colors: pick_colors(rng),
+            palette: two_colors(rng),
+            hue: rng.unit(),
+        }
+    }
+}
+
+/// Collects the shells of a show.
+struct Show<'a> {
+    slots: Vec<Slot>,
+    rng: &'a mut Rng,
+    canvas: [f32; 2],
+}
+
+impl Show<'_> {
+    fn short(&self) -> f32 {
+        self.canvas[0].min(self.canvas[1])
+    }
+
+    /// A launch spot along the bottom, below `x`.
+    fn pad_below(&mut self, x: f32) -> [f32; 2] {
+        [
+            x + self.rng.range(-0.05, 0.05) * self.canvas[0],
+            self.canvas[1] * 0.96,
+        ]
+    }
+
+    fn shell(
+        &mut self,
+        burst_time: f32,
+        pad: [f32; 2],
+        at: [f32; 2],
+        look: Look,
+        radius: f32,
+        sequence: Sequence,
+    ) {
+        let climb = self.rng.range(CLIMB.0, CLIMB.1);
+        self.slots.push(Slot {
+            launch: burst_time - climb - DROP,
+            burst_time,
+            pad,
+            at,
+            style: look.style,
+            colors: look.colors,
+            palette: look.palette,
+            hue: look.hue,
+            radius,
+            sequence,
+        });
+    }
+
+    /// Fire one sequence of up to `left` shells bursting from `t`; gives the shells used and
+    /// the time of its last burst.
+    fn sequence(&mut self, seq: Sequence, t: f32, left: usize) -> (usize, f32) {
+        let [w, h] = self.canvas;
+        let short = self.short();
+        let mut look = Look::random(self.rng);
+        let rng_k = |rng: &mut Rng, lo: usize, extra: usize| lo + rng.below(extra + 1);
+        let k = match seq {
+            Sequence::Opening => 1,
+            Sequence::MirrorPair => 2,
+            Sequence::Chase => rng_k(self.rng, 4, 2),
+            Sequence::Fan | Sequence::Ladder | Sequence::WillowCurtain => rng_k(self.rng, 3, 2),
+            Sequence::CracklingFront => rng_k(self.rng, 4, 2),
+            Sequence::Finale | Sequence::Salute => 1,
+        }
+        .min(left);
+        let mut end = t;
+        match seq {
+            Sequence::Opening | Sequence::Finale | Sequence::Salute => {
+                let at = [
+                    w * self.rng.range(0.32, 0.68),
+                    h * self.rng.range(SKY.min.y + 0.05, 0.35),
+                ];
+                let r = short * self.rng.range(0.26, 0.32);
+                let pad = self.pad_below(at[0]);
+                self.shell(t, pad, at, look, r, seq);
+            }
+            Sequence::MirrorPair => {
+                let d = self.rng.range(0.16, 0.3) * w;
+                let y = h * self.rng.range(SKY.min.y + 0.05, 0.4);
+                let r = short * self.rng.range(0.18, 0.24);
+                for i in 0..k {
+                    let x = w / 2.0 + if i == 0 { -d } else { d };
+                    self.shell(t, [x, h * 0.96], [x, y], look, r, seq);
+                }
+            }
+            Sequence::Chase => {
+                let rev = self.rng.unit() < 0.5;
+                let (y0, y1) = (h * self.rng.range(0.2, 0.45), h * self.rng.range(0.2, 0.45));
+                let r = short * self.rng.range(0.14, 0.19);
+                let rainbow = self.rng.unit() < 0.5;
+                for i in 0..k {
+                    let f = i as f32 / (k - 1).max(1) as f32;
+                    let fx = if rev { 1.0 - f } else { f };
+                    let at = [w * (0.18 + 0.64 * fx), y0 + (y1 - y0) * f];
+                    let mut l = look;
+                    if rainbow {
+                        // each shell a step further round the colour wheel
+                        l.colors = Colors::Solid;
+                        l.palette = [hue(look.hue + f * 0.8); 2];
+                    }
+                    end = t + 0.22 * i as f32;
+                    let pad = self.pad_below(at[0]);
+                    self.shell(end, pad, at, l, r, seq);
+                }
+            }
+            Sequence::Fan => {
+                let cx = w * self.rng.range(0.4, 0.6);
+                let spread = self.rng.range(0.6, 1.0);
+                let r = short * self.rng.range(0.14, 0.19);
+                for i in 0..k {
+                    let f = i as f32 / (k - 1).max(1) as f32 * 2.0 - 1.0;
+                    let a = f * spread;
+                    let at = [cx + a.sin() * w * 0.32, h * (0.5 - 0.32 * a.cos())];
+                    let mut l = look;
+                    if l.colors == Colors::Alternating {
+                        // alternate between the shells, not within them
+                        l.colors = Colors::Solid;
+                        l.palette = [look.palette[i % 2]; 2];
+                    }
+                    self.shell(t, [cx, h * 0.96], at, l, r, seq);
+                }
+            }
+            Sequence::Ladder => {
+                let x = w * self.rng.range(0.3, 0.7);
+                for i in 0..k {
+                    let f = i as f32 / (k - 1).max(1) as f32;
+                    let at = [x + self.rng.range(-0.03, 0.03) * w, h * (0.52 - 0.36 * f)];
+                    let r = short * (0.13 + 0.07 * f);
+                    end = t + 0.4 * i as f32;
+                    self.shell(end, [x, h * 0.96], at, look, r, seq);
+                }
+            }
+            Sequence::WillowCurtain | Sequence::CracklingFront => {
+                look.style = if seq == Sequence::WillowCurtain {
+                    Style::Willow
+                } else {
+                    Style::Crackle
+                };
+                let y = h * self.rng.range(0.16, 0.32);
+                let r = short * self.rng.range(0.16, 0.21);
+                for i in 0..k {
+                    let f = (i as f32 + 0.5) / k as f32;
+                    let at = [w * (0.14 + 0.72 * f), y + self.rng.range(-0.03, 0.03) * h];
+                    let bt = t + self.rng.range(0.0, 0.2);
+                    end = end.max(bt);
+                    let pad = self.pad_below(at[0]);
+                    self.shell(bt, pad, at, look, r, seq);
+                }
+            }
+        }
+        (k, end)
+    }
+}
+
+/// The whole show for `n` cards on a `canvas`: the shells in launch order, the first launched
+/// at 0. Starts slowly with single shells and long pauses, comes faster, and ends in a grand
+/// finale and a salute.
+pub fn schedule(n: usize, canvas: [f32; 2], rng: &mut Rng) -> Vec<Slot> {
     if n == 0 {
         return vec![];
     }
-    let show = (SHOW_PER_CARD * n as f32).clamp(SHOW_MIN, SHOW_MAX);
-    let finale = if n >= 10 {
-        (n as f32 * FINALE_SHARE).round() as usize
-    } else {
+    let [w, h] = canvas;
+    let finale = if n < 6 {
         0
+    } else {
+        ((n as f32 * FINALE_SHARE).ceil() as usize).max(n.saturating_sub(MAIN_MAX))
     };
-    let main_end = show - FINALE_SPAN;
-    let mut main: Vec<f32> = (0..n - finale)
-        .map(|i| {
-            if i == 0 {
-                0.0
-            } else {
-                rng.range(0.0, main_end)
+    let main = n - finale;
+    let mut show = Show {
+        slots: Vec::with_capacity(n),
+        rng,
+        canvas,
+    };
+    const W: [(Sequence, f32); 7] = [
+        (Sequence::Opening, 10.0),
+        (Sequence::MirrorPair, 16.0),
+        (Sequence::Chase, 16.0),
+        (Sequence::Fan, 14.0),
+        (Sequence::Ladder, 14.0),
+        (Sequence::WillowCurtain, 10.0),
+        (Sequence::CracklingFront, 10.0),
+    ];
+    let mut used = 0;
+    let mut t = 0.0f32;
+    let mut last = None;
+    while used < main {
+        let left = main - used;
+        let seq = if used < 2 || left == 1 {
+            Sequence::Opening
+        } else {
+            let mut s = pick(&W, show.rng);
+            while Some(s) == last {
+                s = pick(&W, show.rng);
             }
-        })
-        .collect();
-    main.sort_by(f32::total_cmp);
-    let mut fin: Vec<f32> = (0..finale)
-        .map(|_| main_end + rng.range(0.0, FINALE_SPAN))
-        .collect();
-    fin.sort_by(f32::total_cmp);
-    main.extend(fin);
-    main
-}
-
-fn palette(suit: Suit, rng: &mut Rng) -> [[u8; 3]; 2] {
-    const WARM: [[u8; 3]; 6] = [
-        [255, 60, 60],
-        [255, 110, 170],
-        [255, 190, 70],
-        [255, 130, 40],
-        [255, 235, 210],
-        [230, 70, 255],
-    ];
-    const COOL: [[u8; 3]; 6] = [
-        [80, 150, 255],
-        [70, 255, 140],
-        [170, 110, 255],
-        [90, 240, 255],
-        [225, 230, 255],
-        [255, 220, 120],
-    ];
-    let set = if matches!(suit, Suit::Heart | Suit::Diamond) {
-        &WARM
-    } else {
-        &COOL
-    };
-    let a = set[rng.below(set.len())];
-    let b = if rng.unit() < 0.45 {
-        a
-    } else {
-        set[rng.below(set.len())]
-    };
-    [a, b]
-}
-
-fn pick_burst(rank: u8, rng: &mut Rng) -> Burst {
-    // aces and court cards like to show their suit
-    if (rank == 1 || rank >= 11) && rng.unit() < 0.4 {
-        return Burst::Suit;
+            s
+        };
+        last = Some(seq);
+        let (k, end) = show.sequence(seq, t, left);
+        used += k;
+        // the pauses shorten as the show goes on
+        let progress = used as f32 / main as f32;
+        t = end + PAUSE.0 + (PAUSE.1 - PAUSE.0) * progress;
     }
-    const WEIGHTS: [(Burst, f32); 7] = [
-        (Burst::Peony, 24.0),
-        (Burst::Chrysanthemum, 20.0),
-        (Burst::Willow, 12.0),
-        (Burst::Ring, 12.0),
-        (Burst::Crossette, 12.0),
-        (Burst::Crackle, 12.0),
-        (Burst::Suit, 6.0),
-    ];
-    let total: f32 = WEIGHTS.iter().map(|w| w.1).sum();
-    let mut r = rng.range(0.0, total);
-    for (b, w) in WEIGHTS {
-        if r < w {
-            return b;
+
+    // the grand finale: faster and faster, then the salute
+    if finale > 0 {
+        if main == 0 {
+            t = 0.0;
         }
-        r -= w;
+        let short = w.min(h);
+        let salute = SALUTE.min(finale);
+        let barrage = finale - salute;
+        let len = (FINALE_LEN.0 + FINALE_LEN.1 * barrage as f32).min(FINALE_LEN.2);
+        for i in 0..barrage {
+            let f = i as f32 / barrage as f32;
+            let at = [
+                w * show.rng.range(SKY.min.x, SKY.max.x),
+                h * show.rng.range(SKY.min.y, SKY.max.y),
+            ];
+            let mut look = Look::random(show.rng);
+            if show.rng.unit() < 0.3 {
+                look.colors = Colors::Rainbow;
+            }
+            let r = short * show.rng.range(0.13, 0.22);
+            let pad = show.pad_below(at[0]);
+            show.shell(t + len * f.powf(0.6), pad, at, look, r, Sequence::Finale);
+        }
+        let st = t + len + 0.8;
+        let look = Look {
+            style: Style::Filled,
+            colors: Colors::Rainbow,
+            palette: two_colors(show.rng),
+            hue: show.rng.unit(),
+        };
+        for i in 0..salute {
+            let f = (i as f32 + 0.5) / salute as f32;
+            let at = [w * (0.15 + 0.7 * f), h * show.rng.range(0.2, 0.34)];
+            let mut l = look;
+            l.style = if i % 2 == 0 {
+                Style::Filled
+            } else {
+                Style::Double
+            };
+            l.hue = look.hue + f;
+            let pad = show.pad_below(at[0]);
+            show.shell(st, pad, at, l, short * 0.2, Sequence::Salute);
+        }
     }
-    Burst::Peony
+    let mut slots = show.slots;
+    slots.sort_by(|a, b| a.launch.total_cmp(&b.launch));
+    let t0 = slots[0].launch;
+    for s in &mut slots {
+        s.launch -= t0;
+        s.burst_time -= t0;
+    }
+    slots
 }
 
-/// Points on the outline of a suit symbol, about the unit circle (y down).
-pub fn suit_outline(suit: Suit, n: usize) -> Vec<[f32; 2]> {
-    let heart = |t: f32| {
-        let s = t.sin();
-        [
-            16.0 * s * s * s / 17.0,
-            -(13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos())
-                / 17.0
-                - 0.15,
-        ]
+// ---- suit shapes ----------------------------------------------------------------------------
+
+/// The heart curve, centred on the unit square (y down, lobes up).
+fn heart(t: f32) -> [f32; 2] {
+    let s = t.sin();
+    [
+        16.0 * s * s * s / 17.0,
+        -(13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos()) / 17.0
+            - 0.15,
+    ]
+}
+
+const CLUB_LOBES: [[f32; 2]; 3] = [[0.0, -0.48], [-0.42, 0.08], [0.42, 0.08]];
+const CLUB_R: f32 = 0.34;
+
+fn spade_body(t: f32) -> [f32; 2] {
+    let [x, y] = heart(t);
+    [x * 0.85, -y * 0.85 - 0.1]
+}
+
+/// The stem of spades and clubs: a narrow foot widening to the bottom.
+fn in_stem(p: [f32; 2]) -> bool {
+    p[1] >= 0.3 && p[1] <= 0.95 && p[0].abs() <= 0.05 + 0.23 * (p[1] - 0.3) / 0.65
+}
+
+fn stem_path() -> Vec<[f32; 2]> {
+    vec![[-0.06, 0.4], [-0.28, 0.95], [0.28, 0.95], [0.06, 0.4]]
+}
+
+/// The suit's outline as runs of points.
+fn outline_runs(suit: Suit) -> Vec<Vec<[f32; 2]>> {
+    const N: usize = 240;
+    let loop_of = |f: &dyn Fn(f32) -> [f32; 2]| {
+        let mut v: Vec<[f32; 2]> = (0..N).map(|i| f(i as f32 / N as f32 * TAU)).collect();
+        v.push(v[0]);
+        v
     };
-    let mut out = Vec::with_capacity(n);
     match suit {
-        Suit::Heart => {
-            for i in 0..n {
-                out.push(heart(i as f32 / n as f32 * TAU));
+        Suit::Heart => vec![loop_of(&heart)],
+        Suit::Diamond => vec![vec![
+            [0.0, -1.0],
+            [0.68, 0.0],
+            [0.0, 1.0],
+            [-0.68, 0.0],
+            [0.0, -1.0],
+        ]],
+        Suit::Spade => vec![loop_of(&spade_body), stem_path()],
+        Suit::Club => {
+            let mut runs = Vec::new();
+            for (i, c) in CLUB_LOBES.iter().enumerate() {
+                let mut run = Vec::new();
+                for j in 0..=N {
+                    let a = j as f32 / N as f32 * TAU;
+                    let p = [c[0] + CLUB_R * a.cos(), c[1] + CLUB_R * a.sin()];
+                    let hidden =
+                        CLUB_LOBES.iter().enumerate().any(|(k, o)| {
+                            k != i && (p[0] - o[0]).hypot(p[1] - o[1]) < CLUB_R * 0.98
+                        }) || (in_stem(p) && p[1] > 0.42);
+                    if hidden {
+                        if run.len() > 1 {
+                            runs.push(std::mem::take(&mut run));
+                        }
+                        run.clear();
+                    } else {
+                        run.push(p);
+                    }
+                }
+                if run.len() > 1 {
+                    runs.push(run);
+                }
+            }
+            runs.push(stem_path());
+            runs
+        }
+    }
+}
+
+/// `n` points evenly along the outline of a suit, about the unit square (y down), each with how
+/// far round the outline it is (`0..1`).
+pub fn suit_outline(suit: Suit, n: usize) -> Vec<([f32; 2], f32)> {
+    let runs = outline_runs(suit);
+    let seg = |a: [f32; 2], b: [f32; 2]| (b[0] - a[0]).hypot(b[1] - a[1]);
+    let total: f32 = runs
+        .iter()
+        .map(|r| r.windows(2).map(|w| seg(w[0], w[1])).sum::<f32>())
+        .sum();
+    let mut out = Vec::with_capacity(n);
+    let step = total / n as f32;
+    let mut next = step / 2.0;
+    let mut walked = 0.0;
+    for r in &runs {
+        for w in r.windows(2) {
+            let l = seg(w[0], w[1]);
+            while next <= walked + l && out.len() < n {
+                let f = if l > 0.0 { (next - walked) / l } else { 0.0 };
+                out.push((lerp(w[0], w[1], f), next / total));
+                next += step;
+            }
+            walked += l;
+        }
+    }
+    while out.len() < n {
+        out.push((runs[0][0], 1.0));
+    }
+    out
+}
+
+fn in_polygon(p: [f32; 2], poly: &[[f32; 2]]) -> bool {
+    let mut inside = false;
+    for w in poly.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if (a[1] > p[1]) != (b[1] > p[1]) {
+            let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+            if p[0] < x {
+                inside = !inside;
             }
         }
-        Suit::Diamond => {
-            let c = [[0.0, -1.0], [0.68, 0.0], [0.0, 1.0], [-0.68, 0.0]];
-            for i in 0..n {
-                let t = i as f32 / n as f32 * 4.0;
-                let k = t as usize % 4;
-                out.push(lerp(c[k], c[(k + 1) % 4], t.fract()));
-            }
+    }
+    inside
+}
+
+/// Whether a point (about the unit square, y down) is inside the suit symbol.
+pub fn in_suit(suit: Suit, p: [f32; 2]) -> bool {
+    match suit {
+        Suit::Diamond => p[0].abs() / 0.68 + p[1].abs() <= 1.0,
+        Suit::Club => {
+            CLUB_LOBES
+                .iter()
+                .any(|c| (p[0] - c[0]).hypot(p[1] - c[1]) <= CLUB_R)
+                || in_stem(p)
         }
-        Suit::Spade | Suit::Club => {
-            let stem = n / 6;
-            let body = n - stem;
-            if suit == Suit::Spade {
-                for i in 0..body {
-                    let [x, y] = heart(i as f32 / body as f32 * TAU);
-                    out.push([x * 0.85, -y * 0.85 + 0.05]);
-                }
-            } else {
-                let lobes = [[0.0, -0.5], [-0.45, 0.05], [0.45, 0.05]];
-                for i in 0..body {
-                    let c = lobes[i % 3];
-                    let a = (i / 3) as f32 / (body / 3).max(1) as f32 * TAU;
-                    out.push([c[0] + 0.36 * a.cos(), c[1] + 0.36 * a.sin()]);
-                }
-            }
-            for i in 0..stem {
-                let t = i as f32 / stem.max(1) as f32;
-                out.push([(t - 0.5) * 0.5 * t, 0.35 + 0.6 * t]);
-            }
+        Suit::Heart | Suit::Spade => {
+            let runs = outline_runs(suit);
+            in_polygon(p, &runs[0]) || (suit == Suit::Spade && in_stem(p))
+        }
+    }
+}
+
+/// `n` points spread over the inside of a suit, each with its angle round the middle (`0..1`).
+fn suit_fill(suit: Suit, n: usize, rng: &mut Rng) -> Vec<([f32; 2], f32)> {
+    let mut out = Vec::with_capacity(n);
+    let mut tries = 0;
+    while out.len() < n && tries < n * 50 {
+        tries += 1;
+        let p = [rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)];
+        if in_suit(suit, p) {
+            out.push((p, (p[1].atan2(p[0]) / TAU).rem_euclid(1.0)));
         }
     }
     out
@@ -367,7 +797,11 @@ impl Fireworks {
 
     /// The time after which the animation is ended regardless.
     pub fn cap(&self) -> f32 {
-        self.rockets.last().map_or(0.0, |r| r.launch) + CLIMB.1 + CAP_AFTER
+        self.rockets
+            .iter()
+            .map(|r| r.slot.burst_time)
+            .fold(0.0, f32::max)
+            + CAP_AFTER
     }
 
     /// How dark the sky is now, `0..1`.
@@ -395,145 +829,163 @@ impl Fireworks {
         }
     }
 
-    /// Burst rocket `i`: sparks, a flash and the card's pieces.
+    /// Burst rocket `i`: its suit in sparks, a flash and the card's pieces.
     fn burst(&mut self, i: usize) {
         let (canvas, card) = self.sizes();
         let short = canvas[0].min(canvas[1]);
         let mut rng = self.rng.take().expect("started");
         let r = &self.rockets[i];
-        let (pos, radius, colors, kind, suit) = (r.pos, r.radius, r.colors, r.burst, r.suit);
-        let (angle, scale, card_i) = (r.angle, r.scale, r.card);
+        let (pos, suit, angle, scale, card_i) = (r.pos, r.suit, r.angle, r.scale, r.card);
+        let slot = r.slot.clone();
+        let radius = slot.radius;
         let v0 = radius * DRAG;
         let g = GRAVITY * short;
-        let dot = (0.034 * short).max(8.0);
+        let dot = (0.03 * short * (radius / (0.25 * short)).sqrt()).max(7.0);
         let base = Spark {
             pos,
             vel: [0.0, 0.0],
             age: 0.0,
-            life: 1.5,
+            life: 1.6,
             size: dot,
-            color: colors[0],
-            fade_to: colors[1],
+            color: slot.palette[0],
+            fade_to: slot.palette[0],
             drag: DRAG,
-            gravity: g,
-            streak: 0.05,
+            // a gentle fall keeps the shape
+            gravity: g * 0.35,
+            streak: 0.03,
             kind: Kind::Plain,
             id: 0,
         };
-        // a random direction in a ball, seen from the front: dense in the middle like the real thing
-        let ball = |rng: &mut Rng| {
-            let z = rng.range(-1.0, 1.0);
-            let a = rng.range(0.0, TAU);
-            let r = (1.0 - z * z).sqrt();
-            [r * a.cos(), r * a.sin()]
+        // colour of the k-th star at `frac` round the shape: (start, end)
+        let paint = |k: usize, frac: f32| -> ([u8; 3], [u8; 3]) {
+            let [a, b] = slot.palette;
+            match slot.colors {
+                Colors::Solid => (a, a),
+                Colors::Alternating => {
+                    let c = if k.is_multiple_of(2) { a } else { b };
+                    (c, c)
+                }
+                Colors::Rainbow => {
+                    let c = hue(slot.hue + frac);
+                    (c, c)
+                }
+                Colors::Change => (a, b),
+                Colors::SilverTips => {
+                    if k.is_multiple_of(4) {
+                        (SILVER, SILVER)
+                    } else {
+                        (a, SILVER)
+                    }
+                }
+            }
         };
-        match kind {
-            Burst::Peony | Burst::Chrysanthemum | Burst::Crackle => {
-                let n = 70 + rng.below(40);
-                for k in 0..n {
-                    let d = ball(&mut rng);
-                    let sp = v0 * rng.range(0.85, 1.05);
-                    let mut s = base;
-                    s.vel = [d[0] * sp, d[1] * sp];
-                    s.life = rng.range(1.2, 1.8);
-                    s.color = colors[k % 2];
-                    match kind {
-                        Burst::Chrysanthemum => {
-                            s.streak = 0.16;
+        let mut stars: Vec<Spark> = Vec::new();
+        match slot.style {
+            Style::Outline | Style::Streak | Style::Crackle | Style::Willow => {
+                let n = if slot.style == Style::Willow { 80 } else { 96 };
+                for (k, (p, frac)) in suit_outline(suit, n).into_iter().enumerate() {
+                    let sp = v0 * rng.range(0.96, 1.04);
+                    let life = rng.range(1.5, 1.8);
+                    let s = star(&mut stars, base, p, sp, paint(k, frac));
+                    s.life = life;
+                    match slot.style {
+                        Style::Streak => {
+                            s.streak = 0.14;
                             s.kind = Kind::Glitter;
-                            s.fade_to = [255, 200, 120];
+                            s.fade_to = GOLD;
                         }
-                        Burst::Crackle => {
+                        Style::Crackle => {
                             s.kind = Kind::Crackle;
-                            s.life = rng.range(0.9, 1.3);
-                            s.fade_to = [255, 240, 200];
+                            s.life = life * 0.75;
+                        }
+                        Style::Willow => {
+                            s.color = GOLD;
+                            s.fade_to = AMBER;
+                            s.drag = DRAG * 1.3;
+                            s.gravity = g * 1.4;
+                            s.life = life * 1.65;
+                            s.streak = 0.28;
+                            s.size = dot * 0.8;
+                            s.kind = Kind::Glitter;
                         }
                         _ => {}
                     }
-                    self.spark(s);
                 }
             }
-            Burst::Willow => {
-                let n = 60 + rng.below(30);
-                for _ in 0..n {
-                    let d = ball(&mut rng);
-                    let sp = v0 * rng.range(0.8, 1.1) * 1.3;
-                    let mut s = base;
-                    s.vel = [d[0] * sp, d[1] * sp];
-                    s.drag = DRAG * 1.4;
-                    s.gravity = g * 1.6;
-                    s.life = rng.range(2.4, 3.2);
-                    s.color = [255, 200, 90];
-                    s.fade_to = [190, 90, 20];
-                    s.streak = 0.3;
-                    s.size = dot * 0.8;
-                    s.kind = Kind::Glitter;
-                    self.spark(s);
+            Style::Filled => {
+                for (k, (p, frac)) in suit_fill(suit, 140, &mut rng).into_iter().enumerate() {
+                    let sp = v0 * rng.range(0.96, 1.04);
+                    let life = rng.range(1.4, 1.8);
+                    let s = star(&mut stars, base, p, sp, paint(k, frac));
+                    s.size = dot * 0.85;
+                    s.life = life;
                 }
             }
-            Burst::Ring => {
-                let n = 48 + rng.below(16);
-                let tilt = rng.range(0.25, 1.0);
-                let turn = rng.range(0.0, PI);
-                let (st, ct) = turn.sin_cos();
-                for k in 0..n {
-                    let a = k as f32 / n as f32 * TAU;
-                    let (x, y) = (a.cos(), a.sin() * tilt);
-                    let d = [x * ct - y * st, x * st + y * ct];
-                    let mut s = base;
-                    s.vel = [d[0] * v0, d[1] * v0];
-                    s.life = rng.range(1.3, 1.7);
-                    s.size = dot * 1.1;
-                    self.spark(s);
-                }
-                // a few in the middle
-                for _ in 0..12 {
-                    let d = ball(&mut rng);
-                    let mut s = base;
-                    s.vel = [d[0] * v0 * 0.3, d[1] * v0 * 0.3];
-                    s.color = colors[1];
-                    s.kind = Kind::Glitter;
-                    self.spark(s);
+            Style::Double => {
+                for (inner, scale, n) in [(false, 1.0, 90), (true, 0.55, 56)] {
+                    for (k, (p, frac)) in suit_outline(suit, n).into_iter().enumerate() {
+                        let sp = v0 * scale * rng.range(0.96, 1.04);
+                        let life = rng.range(1.5, 1.8);
+                        // the inner shape in the other colour
+                        let c = if inner && slot.colors != Colors::Rainbow {
+                            (slot.palette[1], slot.palette[1])
+                        } else {
+                            paint(k, frac)
+                        };
+                        star(&mut stars, base, p, sp, c).life = life;
+                    }
                 }
             }
-            Burst::Crossette => {
-                let n = 6 + rng.below(3);
-                let a0 = rng.range(0.0, TAU);
-                for k in 0..n {
-                    let a = a0 + k as f32 / n as f32 * TAU;
-                    let mut s = base;
-                    s.vel = [a.cos() * v0 * 0.75, a.sin() * v0 * 0.75];
-                    s.life = rng.range(0.55, 0.7);
-                    s.size = dot * 1.4;
-                    s.streak = 0.12;
+            Style::Crossette => {
+                for (k, (p, frac)) in suit_outline(suit, 16).into_iter().enumerate() {
+                    let life = rng.range(0.6, 0.7);
+                    let (c, _) = paint(k, frac);
+                    let s = star(&mut stars, base, p, v0 * 0.7, (c, c));
+                    s.life = life;
+                    s.size = dot * 1.3;
+                    s.streak = 0.1;
                     s.kind = Kind::Comet;
-                    s.fade_to = colors[0];
-                    self.spark(s);
                 }
             }
-            Burst::Suit => {
-                let pts = suit_outline(suit, 90);
-                let red = matches!(suit, Suit::Heart | Suit::Diamond);
-                let color = if red { [255, 70, 80] } else { [200, 215, 255] };
-                for (k, p) in pts.iter().enumerate() {
-                    let mut s = base;
-                    let sp = v0 * 0.95;
-                    s.vel = [p[0] * sp, p[1] * sp];
-                    // a gentle fall keeps the shape
-                    s.gravity = g * 0.35;
-                    s.life = rng.range(1.6, 1.9);
-                    s.color = if k % 5 == 0 { [255, 255, 255] } else { color };
-                    s.fade_to = color;
-                    s.streak = 0.02;
-                    self.spark(s);
+            Style::Pistil => {
+                for (k, (p, frac)) in suit_outline(suit, 90).into_iter().enumerate() {
+                    let sp = v0 * rng.range(0.96, 1.04);
+                    let life = rng.range(1.5, 1.8);
+                    star(&mut stars, base, p, sp, paint(k, frac)).life = life;
+                }
+                // the bright middle
+                let core = if slot.colors == Colors::Rainbow {
+                    SILVER
+                } else {
+                    slot.palette[1]
+                };
+                for _ in 0..30 {
+                    let a = rng.range(0.0, TAU);
+                    let d = rng.range(0.0, 0.3).sqrt() * 0.55;
+                    let life = rng.range(0.9, 1.3);
+                    let s = star(
+                        &mut stars,
+                        base,
+                        [a.cos() * d, a.sin() * d],
+                        v0,
+                        (core, GOLD),
+                    );
+                    s.life = life;
+                    s.kind = Kind::Glitter;
                 }
             }
         }
+        for s in stars {
+            self.spark(s);
+        }
+        let salute = slot.sequence == Sequence::Salute;
         self.flashes.push(Flash {
             pos,
             age: 0.0,
-            size: radius * 1.6,
-            color: colors[0],
+            life: if salute { 0.7 } else { 0.45 },
+            size: radius * if salute { 3.0 } else { 1.6 },
+            color: slot.palette[0],
+            strength: if salute { 0.8 } else { 0.55 },
         });
         // the card breaks into pieces that tumble away
         let size = [card[0] * scale, card[1] * scale];
@@ -541,8 +993,7 @@ impl Fireworks {
         let (rows, cols) = SHARDS;
         for row in 0..rows {
             for col in 0..cols {
-                let u0 = col as f32 / cols as f32;
-                let v0p = row as f32 / rows as f32;
+                let (u0, v0p) = (col as f32 / cols as f32, row as f32 / rows as f32);
                 let part = Rect::from_min_max(
                     pos2(u0, v0p),
                     pos2(u0 + 1.0 / cols as f32, v0p + 1.0 / rows as f32),
@@ -606,18 +1057,17 @@ impl Fireworks {
                 }
                 Kind::Comet => {
                     let a0 = rng.range(0.0, PI / 2.0);
-                    let sp = (s.vel[0].hypot(s.vel[1]) * 1.6).max(s.size * 15.0);
+                    let sp = (s.vel[0].hypot(s.vel[1]) * 1.2).max(s.size * 12.0);
                     for k in 0..4 {
                         let a = a0 + k as f32 * PI / 2.0;
                         born.push(Spark {
                             vel: [s.vel[0] * 0.3 + a.cos() * sp, s.vel[1] * 0.3 + a.sin() * sp],
                             age: 0.0,
                             life: rng.range(0.7, 1.0),
-                            size: s.size * 0.75,
+                            size: s.size * 0.7,
                             streak: 0.1,
                             kind: Kind::Glitter,
-                            color: s.fade_to,
-                            fade_to: [255, 240, 210],
+                            fade_to: SILVER,
                             ..*s
                         });
                     }
@@ -643,7 +1093,7 @@ impl Fireworks {
         });
         self.flashes.retain_mut(|f| {
             f.age += dt;
-            f.age < 0.45
+            f.age < f.life
         });
     }
 }
@@ -656,45 +1106,31 @@ impl WinAnimation for Fireworks {
     fn start(&mut self, setup: WinSetup) {
         let canvas = [setup.canvas_px[0] as f32, setup.canvas_px[1] as f32];
         let [cw, ch] = [setup.card_px[0] as f32, setup.card_px[1] as f32];
-        let short = canvas[0].min(canvas[1]);
         let mut rng = Rng::new(u64::from(setup.seed) ^ 0xf12e_3047);
-        let times = launch_times(setup.cards.len(), &mut rng);
+        let slots = schedule(setup.cards.len(), canvas, &mut rng);
         self.rockets = setup
             .cards
             .iter()
+            .zip(slots)
             .enumerate()
-            .map(|(i, c)| {
+            .map(|(i, (c, mut slot))| {
                 let from = [c.pos_px[0] + cw / 2.0, c.pos_px[1] + ch / 2.0];
-                let to = [
-                    canvas[0] * rng.range(SKY.min.x, SKY.max.x),
-                    canvas[1] * rng.range(SKY.min.y, SKY.max.y),
-                ];
-                // a gentle arc, bowed to one side and a little upwards
-                let mid = lerp(from, to, 0.5);
-                let d = [to[0] - from[0], to[1] - from[1]];
-                let bow = rng.range(-0.3, 0.3);
-                let ctrl = [
-                    mid[0] - d[1] * bow,
-                    mid[1] + d[0] * bow - d[0].hypot(d[1]) * 0.15,
-                ];
-                let climb = rng.range(CLIMB.0, CLIMB.1);
+                // keep the card on the board at its launch spot
+                slot.pad[1] = slot.pad[1].min(canvas[1] - ch * PAD_SCALE * 0.5);
+                slot.pad[0] = slot.pad[0].clamp(cw * 0.5, (canvas[0] - cw * 0.5).max(cw * 0.5));
+                let mid = lerp(slot.pad, slot.at, 0.5);
+                let climb_ctrl = [mid[0] + rng.range(-0.08, 0.08) * canvas[0], mid[1]];
                 Rocket {
                     card: i,
-                    launch: times[i],
-                    climb,
-                    burst_after: climb * rng.range(BURST_AT.0, BURST_AT.1),
+                    slot,
                     stage: Stage::Waiting,
-                    burst: pick_burst(c.face.rank, &mut rng),
                     pos: from,
                     angle: 0.0,
                     scale: 1.0,
-                    from,
-                    ctrl,
-                    to,
-                    spin: rng.range(-1.6, 1.6),
-                    radius: short * rng.range(RADIUS.0, RADIUS.1),
-                    colors: palette(c.face.suit, &mut rng),
                     suit: c.face.suit,
+                    from,
+                    climb_ctrl,
+                    spin: rng.range(-0.6, 0.6),
                     trail_due: 0.0,
                 }
             })
@@ -716,70 +1152,88 @@ impl WinAnimation for Fireworks {
             return AnimState::Finished;
         }
         self.time += dt;
-        let (canvas, _) = self.sizes();
+        let (canvas, card) = self.sizes();
         let short = canvas[0].min(canvas[1]);
         let mut to_burst = Vec::new();
-        let mut trail = Vec::new();
+        // (centre, velocity, side direction, half width, half height)
+        let mut shed = Vec::new();
         for (i, r) in self.rockets.iter_mut().enumerate() {
-            let t = self.time - r.launch;
+            let t = self.time - r.slot.launch;
             if t < 0.0 || r.stage == Stage::Burst {
                 continue;
             }
+            if t < DROP {
+                // down to the launch spot, straightening up
+                r.stage = Stage::Dropping;
+                let x = smooth(t / DROP);
+                let ctrl = [r.slot.pad[0], r.from[1].min(r.slot.pad[1])];
+                r.pos = bezier(r.from, ctrl, r.slot.pad, x);
+                r.scale = 1.0 + (PAD_SCALE - 1.0) * x;
+                continue;
+            }
+            let climb = r.slot.burst_time - r.climb_start();
+            let x = ((self.time - r.climb_start()) / climb).clamp(0.0, 1.0);
             r.stage = Stage::Climbing;
-            // eases out of the pile and slows towards the top, like a rocket coasting
-            let s = |t: f32| {
-                let x = (t / r.climb).clamp(0.0, 1.0);
-                1.0 - (1.0 - x).powf(1.8) * (1.0 - 0.6 * x * (1.0 - x))
-            };
+            // fast off the launch spot, slowing as it nears the top, like a coasting shell
+            let s = 1.0 - (1.0 - x).powf(2.2);
             let prev = r.pos;
-            r.pos = bezier(r.from, r.ctrl, r.to, s(t));
-            r.angle = r.spin * t * (0.4 + 0.6 * (t / r.climb).min(1.0));
-            r.scale = 1.0 + (TOP_SCALE - 1.0) * smooth(t / r.climb);
-            if t >= r.burst_after {
+            r.pos = bezier(r.slot.pad, r.climb_ctrl, r.slot.at, s);
+            r.scale = PAD_SCALE + (TOP_SCALE - PAD_SCALE) * s;
+            r.angle = r.spin * (x * PI).sin();
+            if self.time >= r.slot.burst_time {
                 r.stage = Stage::Burst;
                 to_burst.push(i);
                 continue;
             }
-            // sparks trail behind the climbing card
+            // sparks shed off both sides of the climbing card
             r.trail_due += TRAIL_RATE * dt;
             let vel = [(r.pos[0] - prev[0]) / dt, (r.pos[1] - prev[1]) / dt];
+            let speed = vel[0].hypot(vel[1]).max(1e-3);
+            let side = [-vel[1] / speed, vel[0] / speed];
             while r.trail_due >= 1.0 {
                 r.trail_due -= 1.0;
-                trail.push((r.pos, vel, r.scale));
+                shed.push((
+                    r.pos,
+                    vel,
+                    side,
+                    card[0] * r.scale * 0.5,
+                    card[1] * r.scale * 0.5,
+                ));
             }
         }
-        if !trail.is_empty() {
-            let (_, card) = self.sizes();
+        if !shed.is_empty() {
             let mut rng = self.rng.take().expect("started");
-            let mut new = Vec::with_capacity(trail.len());
-            for (pos, vel, scale) in trail {
-                let along = rng.range(0.0, 0.4);
-                let jit = [rng.range(-0.25, 0.25), rng.range(-0.25, 0.25)];
-                let spark = Spark {
+            let mut new = Vec::with_capacity(shed.len());
+            for (pos, vel, side, hw, hh) in shed {
+                let s = if rng.unit() < 0.5 { 1.0 } else { -1.0 };
+                let along = rng.range(-1.0, 1.0) * hh;
+                let speed = vel[0].hypot(vel[1]).max(1e-3);
+                let fwd = [vel[0] / speed, vel[1] / speed];
+                let out = rng.range(0.22, 0.42) * short;
+                new.push(Spark {
                     pos: [
-                        pos[0] - vel[0] * 0.02 + jit[0] * card[0] * scale,
-                        pos[1] - vel[1] * 0.02 + jit[1] * card[1] * scale,
+                        pos[0] + side[0] * s * hw + fwd[0] * along,
+                        pos[1] + side[1] * s * hw + fwd[1] * along,
                     ],
                     vel: [
-                        -vel[0] * along + rng.range(-0.05, 0.05) * short,
-                        -vel[1] * along + rng.range(-0.05, 0.02) * short,
+                        side[0] * s * out - fwd[0] * speed * 0.15,
+                        side[1] * s * out - fwd[1] * speed * 0.15,
                     ],
                     age: 0.0,
-                    life: rng.range(0.45, 0.9),
-                    size: (0.024 * short).max(6.0),
-                    color: [255, 235, 180],
+                    life: rng.range(0.6, 1.1),
+                    size: (0.022 * short).max(6.0),
+                    color: [255, 238, 190],
                     fade_to: [255, 140, 40],
-                    drag: 2.0,
-                    gravity: GRAVITY * short * 0.8,
-                    streak: 0.0,
+                    drag: 2.6,
+                    gravity: GRAVITY * short * 1.2,
+                    streak: 0.04,
                     kind: Kind::Glitter,
                     id: 0,
-                };
-                new.push(spark);
+                });
             }
             self.rng = Some(rng);
-            for spark in new {
-                self.spark(spark);
+            for s in new {
+                self.spark(s);
             }
         }
         for i in to_burst {
@@ -806,7 +1260,7 @@ impl WinAnimation for Fireworks {
     fn launched(&self) -> usize {
         self.rockets
             .iter()
-            .filter(|r| self.time >= r.launch)
+            .filter(|r| self.time >= r.slot.launch)
             .count()
     }
 
@@ -879,13 +1333,9 @@ impl WinAnimation for Fireworks {
         };
 
         for f in &self.flashes {
-            let k = 1.0 - f.age / 0.45;
-            let c = [
-                ((f.color[0] as u16 + 255) / 2) as u8,
-                ((f.color[1] as u16 + 255) / 2) as u8,
-                ((f.color[2] as u16 + 255) / 2) as u8,
-            ];
-            dot(f.pos, [1.0, 0.0], f.size, f.size, c, 0.55 * k * k);
+            let k = 1.0 - f.age / f.life;
+            let c = f.color.map(|v| ((v as u16 + 255) / 2) as u8);
+            dot(f.pos, [1.0, 0.0], f.size, f.size, c, f.strength * k * k);
         }
         for s in &self.sparks {
             let x = s.age / s.life;
@@ -962,13 +1412,30 @@ impl WinAnimation for Fireworks {
             quad(p.pos, size, p.angle, uv, fade, 0.6 + 0.4 * flip.abs());
         }
         for r in &self.rockets {
-            if r.stage == Stage::Climbing {
+            if matches!(r.stage, Stage::Dropping | Stage::Climbing) {
                 let size = [card[0] * r.scale, card[1] * r.scale];
                 quad(r.pos, size, r.angle, atlas.cards[r.card], 1.0, 1.0);
             }
         }
         painter.add(Shape::mesh(paper));
     }
+}
+
+/// Add a star of `base` flying out towards `p` at `speed`, coloured `(start, end)`.
+fn star(
+    stars: &mut Vec<Spark>,
+    base: Spark,
+    p: [f32; 2],
+    speed: f32,
+    (color, fade_to): ([u8; 3], [u8; 3]),
+) -> &mut Spark {
+    stars.push(Spark {
+        vel: [p[0] * speed, p[1] * speed],
+        color,
+        fade_to,
+        ..base
+    });
+    stars.last_mut().expect("just pushed")
 }
 
 /// A soft round dot: a bright core in a wide, faint halo.
