@@ -311,6 +311,36 @@ fn no_card_of_the_magician_jumps_or_pops_out_of_the_turning_ribbon() {
 }
 
 #[test]
+fn gathered_cards_lie_on_those_that_left_before_them() {
+    for n in [1, 52, 156] {
+        let s = setup(n, [1200, 725], CARD, 7, 1.0);
+        let home: Vec<f32> = s.cards.iter().map(|c| c.pos_px[0]).collect();
+        let mut f = Magician::default();
+        f.start(s);
+        let start = f.poses();
+        // the cards of the setup come from the top of the piles down
+        for (place, p) in start.iter().enumerate() {
+            let x = home[n - 1 - place] + CARD[0] as f32 / 2.0 - 600.0;
+            assert!((p.pos[0] - x).abs() < 0.01, "{n}: place {place}");
+        }
+        let mut left = vec![None; n];
+        while f.time() < 2.0 {
+            // the same order all the way: nothing pops above or below another card
+            assert_eq!(f.draw_order(), (0..n).collect::<Vec<_>>());
+            f.step(FIXED_DT);
+            for (i, (a, b)) in start.iter().zip(f.poses()).enumerate() {
+                if left[i].is_none() && a.pos != b.pos {
+                    left[i] = Some(f.time());
+                }
+            }
+        }
+        // whoever leaves later is drawn later, that is above
+        assert!(left.iter().all(Option::is_some));
+        assert!(left.is_sorted(), "{n}: {left:?}");
+    }
+}
+
+#[test]
 fn nothing_sticks_out_of_cards_seen_from_the_edge() {
     let ctx = Context::default();
     let lib = ThemeLibrary::new(None);

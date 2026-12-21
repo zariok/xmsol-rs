@@ -72,6 +72,7 @@ pub struct Magician {
     props: Option<Props>,
     view: Option<View>,
     acts: Vec<Act>,
+    /// By place in the gathered deck, the lowest first (see `card_at`).
     poses: Vec<Pose>,
     /// Size of the cards during the routine.
     size: f32,
@@ -92,6 +93,14 @@ impl Magician {
         self.acts.iter().map(|a| a.to).collect()
     }
 
+    /// The card at a place of the deck. The cards come from the top of the piles down, and the
+    /// lowest ones are gathered first: so every card lies on those that left before it, on the
+    /// piles, on the way and in the deck.
+    fn card_at(&self, place: usize) -> usize {
+        self.poses.len() - 1 - place
+    }
+
+    /// Where the card at place `i` of the deck is in a form.
     fn pose_in(&self, form: Form, i: usize) -> Pose {
         let (props, view) = (self.props.as_ref().unwrap(), self.view.as_ref().unwrap());
         let (n, canvas) = (props.len(), props.canvas());
@@ -107,7 +116,7 @@ impl Magician {
         let z = |k: usize| k as f32 * (0.12 * ch / n as f32).min(0.4);
         match form {
             Form::Piles => {
-                let mut p = view.flat(props.home(i));
+                let mut p = view.flat(props.home(self.card_at(i)));
                 p.pos[2] = z(i);
                 p
             }
@@ -219,6 +228,10 @@ impl Magician {
             return vec![];
         };
         let act = self.acts.iter().rev().find(|a| self.time >= a.start);
+        // sliding cards keep the order of the deck, however high they rise
+        if act.is_none_or(|a| a.way == Way::Slide) {
+            return (0..self.poses.len()).collect();
+        }
         let Some(Act {
             to: Form::Ribbon { over },
             way: Way::Turn,
@@ -313,7 +326,7 @@ impl WinAnimation for Magician {
             });
             t += each + spread + hold;
         };
-        act(Form::Deck(0.0, 0.1), Way::Slide, 0.7, 1.1, true, 0.25);
+        act(Form::Deck(0.0, 0.1), Way::Slide, 0.7, 1.1, false, 0.25);
         act(Form::Fan, Way::Slide, 0.7, 0.6, true, 0.8);
         act(Form::Deck(-0.38, 0.0), Way::Slide, 0.5, 0.4, false, 0.15);
         act(
@@ -355,9 +368,16 @@ impl WinAnimation for Magician {
         self.view = Some(View::top(canvas, 7.0 * card[1]));
         self.props = Some(props);
         self.time = 0.0;
-        self.poses = (0..self.props.as_ref().map_or(0, Props::len))
-            .map(|i| self.pose_in(Form::Piles, i))
-            .collect();
+        let n = self.props.as_ref().map_or(0, Props::len);
+        self.poses = vec![
+            Pose {
+                pos: [0.0; 3],
+                rot: Rot::NONE,
+                scale: 1.0,
+            };
+            n
+        ];
+        self.poses = (0..n).map(|i| self.pose_in(Form::Piles, i)).collect();
     }
 
     fn step(&mut self, dt: f32) -> AnimState {
@@ -374,8 +394,8 @@ impl WinAnimation for Magician {
     }
 
     fn launched(&self) -> usize {
-        // the first act takes the cards off the piles from the last to the first; the board
-        // can only hide them in order, so all are drawn here from the start
+        // the first act takes the lowest cards of the piles first; the board can only hide them
+        // from the top, so all are drawn here from the start
         if self.time > 0.0 { self.poses.len() } else { 0 }
     }
 
@@ -426,7 +446,7 @@ impl WinAnimation for Magician {
             }
             // among so many cards, one seen exactly from the edge is only a broken line
             if props.shows(view, &self.poses[i]) > 0.035 {
-                props.draw(&mut shapes, env, view, i, &self.poses[i]);
+                props.draw(&mut shapes, env, view, self.card_at(i), &self.poses[i]);
             }
         }
         painter.add(Shape::mesh(shadows));
