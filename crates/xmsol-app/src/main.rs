@@ -36,18 +36,22 @@ fn window_icon() -> Option<egui::IconData> {
 fn main() -> ExitCode {
     #[cfg(all(windows, not(debug_assertions)))]
     attach_parent_console();
-    let cli = match Cli::parse(std::env::args().skip(1)) {
+    let mut cli = match Cli::parse(std::env::args().skip(1)) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("xmsol-app: {e}");
             eprintln!(
                 "usage: xmsol-app [--screenshot FILE.png] [--game NAME] [--seed N] [--theme ID] \
-                 [--mode theme|system|light|dark] [--size WxH] [--win-demo ID [--win-at SECONDS]]"
+                 [--mode theme|system|light|dark] [--size WxH] [--win-demo ID [--win-at SECONDS]] (demo game: Black Spider unless --game)"
             );
             return ExitCode::from(2);
         }
     };
     let screenshot = cli.screenshot.is_some();
+    if cli.win_demo.is_some() && cli.game.is_none() {
+        // a game with plenty of cards to show the animations off
+        cli.game = Some(DEMO_GAME.to_string());
+    }
     // Screenshots and win-animation demos must not depend on (or touch) the user's settings,
     // profile or unfinished game.
     let throwaway = screenshot || cli.win_demo.is_some();
@@ -59,10 +63,13 @@ fn main() -> ExitCode {
     let session = Session::open(paths, !throwaway);
 
     let s = &session.settings.window;
-    let size = cli
-        .size
-        .map(|(w, h)| [w as f32, h as f32])
-        .unwrap_or([s.width as f32, s.height as f32]);
+    let size = cli.size.map(|(w, h)| [w as f32, h as f32]).unwrap_or(
+        if cli.win_demo.is_some() && !screenshot {
+            DEMO_SIZE
+        } else {
+            [s.width as f32, s.height as f32]
+        },
+    );
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(xmsol_app::about::APP_NAME)
         .with_inner_size(size)
@@ -104,6 +111,11 @@ fn main() -> ExitCode {
     }
     ExitCode::SUCCESS
 }
+
+/// Game shown by `--win-demo` when no `--game` is given.
+const DEMO_GAME: &str = "Black Spider";
+/// Window size of a live `--win-demo` when no `--size` is given.
+const DEMO_SIZE: [f32; 2] = [1280.0, 860.0];
 
 /// What to do when the GPU gives no frame to draw into. eframe's default skips the frame on a
 /// timeout without scheduling another, so after a fast resize (large windows especially) the

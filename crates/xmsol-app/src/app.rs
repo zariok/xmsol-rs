@@ -90,6 +90,9 @@ pub struct XmsolApp {
     /// `--win-demo`: animation id and the time to freeze at, until it is set up.
     win_demo: Option<(String, f32)>,
     demo_frozen: bool,
+    /// A live `--win-demo` (no screenshot): its animation id. Clicks do not end it (Esc does)
+    /// and a resize restarts it at the new size.
+    demo_live: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -207,6 +210,7 @@ impl XmsolApp {
             win_started: 0.0,
             win_demo: cli_win_demo,
             demo_frozen: false,
+            demo_live: None,
         };
         app.anim.sync(&app.session.board);
         app.apply_visuals(ctx);
@@ -814,8 +818,12 @@ impl XmsolApp {
         }
         let dt = (self.now - self.win_last_now) as f32;
         self.win_last_now = self.now;
+        let demo = self.demo_live.is_some();
         let skip = self.now - self.win_started > 0.25
             && ctx.input(|i| {
+                if demo {
+                    return i.key_pressed(egui::Key::Escape);
+                }
                 i.pointer.any_pressed()
                     || i.events.iter().any(|e| {
                         matches!(
@@ -831,11 +839,28 @@ impl XmsolApp {
         let Some(w) = &mut self.win else { return };
         let resized = (self.board_rect.size() - w.board_size).abs().max_elem() > 0.5
             && self.board_rect.width() > 1.0;
+        if resized
+            && !skip
+            && let Some(id) = self.demo_live.clone()
+            && let Some(info) = win_anim::find(&id)
+        {
+            // a demo carries on at the new size from the same moment
+            let at = w.time();
+            let display = win_anim::demo_display(&self.session.board);
+            if self.start_win_runner(ctx, info, display)
+                && let Some(w) = &mut self.win
+            {
+                w.advance_to(at);
+            }
+            ctx.request_repaint();
+            return;
+        }
         if self.win_demo.is_none() && !self.demo_frozen {
             w.advance(dt);
         }
         if skip || resized {
             self.win = None;
+            self.demo_live = None;
             self.show_win_dialog();
         } else if w.finished() {
             self.show_win_dialog();
@@ -861,6 +886,9 @@ impl XmsolApp {
         let display = win_anim::demo_display(&self.session.board);
         if self.start_win_runner(ctx, info, display) {
             self.demo_frozen = self.shot.is_some();
+            if self.shot.is_none() {
+                self.demo_live = Some(id.clone());
+            }
             if let Some(w) = &mut self.win {
                 w.advance_to(at);
                 if w.finished() {
