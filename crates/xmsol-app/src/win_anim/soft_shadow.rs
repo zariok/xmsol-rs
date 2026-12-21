@@ -81,8 +81,13 @@ impl SoftShadow {
     }
 
     pub fn paint(&mut self, painter: &Painter, env: &PaintEnv<'_>) {
+        painter.add(self.shape(env));
+    }
+
+    /// The shadows as one shape, to be put under what casts them.
+    pub fn shape(&mut self, env: &PaintEnv<'_>) -> Shape {
         if self.mask.iter().all(|&m| m == 0.0) {
-            return;
+            return Shape::Noop;
         }
         self.blur();
         let pixels = self
@@ -112,7 +117,7 @@ impl SoftShadow {
             ),
             Color32::WHITE,
         );
-        painter.add(Shape::mesh(mesh));
+        Shape::mesh(mesh)
     }
 }
 
