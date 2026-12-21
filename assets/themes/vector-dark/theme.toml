@@ -1,0 +1,34 @@
+# Crisp code-drawn cards, dark UI. No image files.
+name = "Vector Dark"
+author = "XM-rs Solitaire"
+license = "GPL-3.0-or-later"
+description = "Dark slate cards with a four-colour suit option, on a dark felt."
+
+[cards]
+kind = "vector"
+corner_radius = 12
+outline = "none"
+
+[cards.vector]
+four_color = true
+
+[back]
+kind = "vector"
+pattern = "lattice"
+
+[cell]
+kind = "vector"
+
+[table]
+mode = "gradient"
+gradient = ["#18261f", "#0f1a15"]
+
+[ui]
+base = "dark"
+accent = "#4fb477"
+drop_highlight = "#ffd54a"
+
+[anim]
+shadow = true
+shadow_color = "#000000a0"
+highlight = "#ffd54a"

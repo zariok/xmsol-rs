@@ -1,0 +1,11 @@
+Card art: the openclipart.org "ace" playing-card decks (dark and white).
+
+openclipart.org releases its clip art into the public domain (CC0 1.0 /
+Openclipart's unlimited commercial use terms). These sheets came as
+openclipart-vectors-ace-dark.svg and openclipart-vectors-ace-white.svg, the
+file names used by the OpenClipart-Vectors account; the original page link
+was not recorded.
+
+The files in cards/ and back.svg were cut from those sheets by xmsol-rs
+(tools/svg-cards): each file keeps the original drawing of one card, unchanged,
+with only that card's elements and definitions.

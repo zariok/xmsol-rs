@@ -1,0 +1,11 @@
+Card art: "Vector Playing Cards" version 3.2
+Copyright 2011, 2021 Chris Aguilar
+https://totalnonsense.com/open-source-vector-playing-cards/
+
+Licensed under the GNU Lesser General Public License, version 3.0:
+https://www.gnu.org/licenses/lgpl-3.0.html
+
+The files in cards/ were cut from the author's 52-card SVG sheets by xmsol-rs
+(tools/svg-cards): each file keeps the original drawing of one card, unchanged,
+with only that card's elements and definitions. The source sheets are the
+STANDARD--*_52_FACES.svg files of the release.

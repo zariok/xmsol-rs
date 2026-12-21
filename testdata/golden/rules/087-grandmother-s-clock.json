@@ -1,0 +1,37 @@
+{"index":87,"name":"Grandmother's Clock",
+"game":{"pair":0,"decks":1,"suit":15,"rank":8191,"autoplay":1,"cards":52,"stocks":0,"ruleSeq":9,"ruleSuit":0,"ruleGroup":1,"nsuit":4,"nrank":13,"checkFinish":"fan"},
+"cell0_fields":["type","x","y","dir","spacing","fill","hideStyle","deal","redeal","shuffle","redealCount","startCount","shape","maxCount","maxShow","blockedBy0","blockedBy1","prevDir","autoplay","onhid","inRule","outRule","sameRule","prevRule","startRule"],
+"templates_extra_fields":["w","h","repeat","lines"],
+"cells_extra_fields":["prevInd"],
+"templates":[
+[2,627,100,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735553,0,0,0,0,373,900,1,1],
+[2,798,240,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735554,0,0,0,0,202,760,1,1],
+[2,910,500,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735555,0,0,0,0,90,500,1,1],
+[2,798,760,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735556,0,0,0,0,202,240,1,1],
+[2,627,900,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735557,0,0,0,0,373,100,1,1],
+[2,455,1000,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735558,0,0,0,0,545,0,1,1],
+[2,283,900,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735559,0,0,0,0,717,100,1,1],
+[2,112,760,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735560,0,0,0,0,888,240,1,1],
+[2,0,500,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735561,0,0,0,0,1000,500,1,1],
+[2,112,240,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735562,0,0,0,0,888,760,1,1],
+[2,283,100,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735563,0,0,0,0,717,900,1,1],
+[2,455,0,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735564,0,0,0,0,545,1000,1,1],
+[2,455,500,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735565,0,0,0,0,545,500,1,1]
+],
+"cells":[
+[2,627,100,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735553,0,0,0,0,10],
+[2,798,240,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735554,0,0,0,0,9],
+[2,910,500,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735555,0,0,0,0,12],
+[2,798,760,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735556,0,0,0,0,7],
+[2,627,900,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735557,0,0,0,0,6],
+[2,455,1000,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735558,0,0,0,0,-1],
+[2,283,900,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735559,0,0,0,0,-1],
+[2,112,760,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735560,0,0,0,0,-1],
+[2,0,500,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735561,0,0,0,0,-1],
+[2,112,240,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735562,0,0,0,0,-1],
+[2,283,100,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735563,0,0,0,0,-1],
+[2,455,0,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735564,0,0,0,0,-1],
+[2,455,500,2,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,3735565,0,0,0,0,8]
+],
+"rules_text":"Grandmother's Clock\r\n\r\n1x  tableau\r\nThe first card rank:  A\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  2\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  3\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  4\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  5\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  6\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  7\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  8\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  9\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  10\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  J\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  Q\r\nSequence rank:  up or down or same continual\r\n\r\n1x  tableau\r\nThe first card rank:  K\r\nSequence rank:  up or down or same continual\r\n"
+}

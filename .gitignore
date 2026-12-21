@@ -1,0 +1,7 @@
+/target
+*.obj
+*.pdb
+*.ilk
+/tools/golden-dump/build
+/dist
+/tools/svg-cards/target

@@ -1,0 +1,20 @@
+{"index":53,"name":"Affinity",
+"game":{"pair":256,"decks":1,"suit":15,"rank":8191,"autoplay":1,"cards":52,"stocks":1,"ruleSeq":1,"ruleSuit":0,"ruleGroup":1,"nsuit":4,"nrank":13,"checkFinish":"fullFoundation"},
+"cell0_fields":["type","x","y","dir","spacing","fill","hideStyle","deal","redeal","shuffle","redealCount","startCount","shape","maxCount","maxShow","blockedBy0","blockedBy1","prevDir","autoplay","onhid","inRule","outRule","sameRule","prevRule","startRule"],
+"templates_extra_fields":["w","h","repeat","lines"],
+"cells_extra_fields":["prevInd"],
+"templates":[
+[1,500,0,0,100,0,0,0,0,0,0,0,0,48,255,0,0,259,1,0,65550,2097152,0,0,0,500,1000,1,1],
+[2,250,320,1,100,0,0,0,0,0,0,4,0,255,255,0,0,259,1,0,2162702,0,0,0,0,500,680,4,1],
+[4,500,1000,0,100,0,256,4,0,0,0,32767,0,255,255,0,0,259,1,1,2162702,2097152,0,0,0,500,0,1,1]
+],
+"cells":[
+[1,500,0,0,100,0,0,0,0,0,0,0,0,48,255,0,0,259,1,0,65550,2097152,0,0,0,-1],
+[2,250,320,1,100,0,0,0,0,0,0,1,0,255,255,0,0,259,1,0,2162702,0,0,0,0,-1],
+[2,416,320,1,100,0,0,0,0,0,0,1,0,255,255,0,0,259,1,0,2162702,0,0,0,0,1],
+[2,583,320,1,100,0,0,0,0,0,0,1,0,255,255,0,0,259,1,0,2162702,0,0,0,0,2],
+[2,750,320,1,100,0,0,0,0,0,0,1,0,255,255,0,0,259,1,0,2162702,0,0,0,0,3],
+[4,500,1000,0,100,0,256,4,0,0,0,48,0,255,255,0,0,259,1,1,2162702,2097152,0,0,0,-1]
+],
+"rules_text":"Affinity\r\nPairs: same suit\r\n\r\n1x  foundation\r\nMaximum cards per pile: 48\r\nSpaces cannot be filled\r\nNo building\r\nMoving group of cards:  yes\r\n\r\n4x  tableau\r\nSpaces cannot be filled\r\nNo building\r\n\r\n1x  stock\r\nDeal: 4\r\n"
+}

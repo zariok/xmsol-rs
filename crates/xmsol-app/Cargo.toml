@@ -1,0 +1,36 @@
+[package]
+name = "xmsol-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "XM-rs Solitaire: 200 solitaire card games (Rust/egui port of XM Solitaire)"
+build = "build.rs"
+readme = false
+
+[dependencies]
+time = "0.3.55"
+dirs = "7.0.0"
+egui = "0.38.1"
+eframe = { version = "0.38.1", features = ["glow"] }
+egui_commonmark = { version = "0.27.0", default-features = false, features = ["pulldown_cmark"] }
+resvg = { version = "0.45", default-features = false }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
+rfd = "0.18.0"
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+toml = "1.2.3"
+xmsol-core = { path = "../xmsol-core" }
+xmsol-i18n = { path = "../xmsol-i18n" }
+xmsol-rules = { path = "../xmsol-rules" }
+xmsol-store = { path = "../xmsol-store" }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
+tempfile = "3.27.0"
+
+[build-dependencies]
+flate2 = "1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"

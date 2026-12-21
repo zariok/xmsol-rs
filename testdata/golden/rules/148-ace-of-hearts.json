@@ -1,0 +1,23 @@
+{"index":148,"name":"Ace of Hearts",
+"game":{"pair":0,"decks":1,"suit":15,"rank":8191,"autoplay":1,"cards":52,"stocks":1,"ruleSeq":2,"ruleSuit":1,"ruleGroup":3,"nsuit":4,"nrank":13,"checkFinish":"foundation"},
+"cell0_fields":["type","x","y","dir","spacing","fill","hideStyle","deal","redeal","shuffle","redealCount","startCount","shape","maxCount","maxShow","blockedBy0","blockedBy1","prevDir","autoplay","onhid","inRule","outRule","sameRule","prevRule","startRule"],
+"templates_extra_fields":["w","h","repeat","lines"],
+"cells_extra_fields":["prevInd"],
+"templates":[
+[1,333,0,0,100,0,0,0,0,0,0,0,0,255,255,0,0,259,1,0,3342593,2097152,0,0,0,667,1000,1,1],
+[2,0,320,1,100,0,0,0,0,0,0,28,3,255,255,0,0,259,1,0,6426637,0,0,0,0,1000,680,7,1],
+[4,0,0,0,100,0,256,7,0,0,0,32767,0,255,255,0,0,259,1,1,2162702,2097152,0,0,0,1000,1000,1,1]
+],
+"cells":[
+[1,333,0,0,100,0,0,0,0,0,0,0,0,255,255,0,0,259,1,0,3342593,2097152,0,0,0,8],
+[2,0,320,1,100,0,0,0,0,0,0,1,3,255,255,0,0,259,1,0,6426637,0,0,0,0,-1],
+[2,166,320,1,100,0,0,0,0,0,0,2,3,255,255,0,0,259,1,0,6426637,0,0,0,0,1],
+[2,333,320,1,100,0,0,0,0,0,0,3,3,255,255,0,0,259,1,0,6426637,0,0,0,0,2],
+[2,500,320,1,100,0,0,0,0,0,0,4,3,255,255,0,0,259,1,0,6426637,0,0,0,0,3],
+[2,666,320,1,100,0,0,0,0,0,0,5,3,255,255,0,0,259,1,0,6426637,0,0,0,0,4],
+[2,833,320,1,100,0,0,0,0,0,0,6,3,255,255,0,0,259,1,0,6426637,0,0,0,0,5],
+[2,1000,320,1,100,0,0,0,0,0,0,7,3,255,255,0,0,259,1,0,6426637,0,0,0,0,6],
+[4,0,0,0,100,0,256,7,0,0,0,24,0,255,255,0,0,259,1,1,2162702,2097152,0,0,0,-1]
+],
+"rules_text":"Ace of Hearts\r\n\r\n1x  foundation\r\nThe first card rank:  A\r\nThe first card suit:  hearts\r\nSequence rank:  ascending continual\r\n\r\n7x  tableau\r\nThe first card rank:  K\r\nSequence rank:  descending \r\nSequence suit:  same\r\nMoving group of cards:  any sequence\r\n\r\n1x  stock\r\nDeal: 7\r\n"
+}

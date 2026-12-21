@@ -1,0 +1,14 @@
+[package]
+name = "svg-cards"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Splits SVG playing-card sheets into one SVG per card (see README.md)"
+
+# Not part of the game's workspace: a one-off import tool.
+[workspace]
+
+[dependencies]
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+roxmltree = "0.20"

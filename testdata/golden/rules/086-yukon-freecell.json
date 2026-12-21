@@ -1,0 +1,26 @@
+{"index":86,"name":"Yukon Freecell",
+"game":{"pair":0,"decks":1,"suit":15,"rank":8191,"autoplay":1,"cards":52,"stocks":0,"ruleSeq":2,"ruleSuit":4,"ruleGroup":3,"nsuit":4,"nrank":13,"checkFinish":"foundation"},
+"cell0_fields":["type","x","y","dir","spacing","fill","hideStyle","deal","redeal","shuffle","redealCount","startCount","shape","maxCount","maxShow","blockedBy0","blockedBy1","prevDir","autoplay","onhid","inRule","outRule","sameRule","prevRule","startRule"],
+"templates_extra_fields":["w","h","repeat","lines"],
+"cells_extra_fields":["prevInd"],
+"templates":[
+[1,590,0,0,100,0,0,0,0,0,0,0,0,255,255,0,0,259,1,0,2297857,2097152,0,0,0,410,1000,4,1],
+[0,0,320,1,100,0,0,0,0,0,0,24,0,255,255,0,0,259,1,0,6426637,0,0,0,0,400,680,4,1],
+[2,590,320,1,100,0,0,0,0,0,0,32767,0,255,255,0,0,259,1,0,6438912,0,2244608,0,0,410,680,4,1]
+],
+"cells":[
+[1,590,0,0,100,0,0,0,0,0,0,0,0,13,255,0,0,259,1,0,2297857,2097152,0,0,0,-1],
+[1,726,0,0,100,0,0,0,0,0,0,0,0,13,255,0,0,259,1,0,2297857,2097152,0,0,0,0],
+[1,863,0,0,100,0,0,0,0,0,0,0,0,13,255,0,0,259,1,0,2297857,2097152,0,0,0,1],
+[1,1000,0,0,100,0,0,0,0,0,0,0,0,13,255,0,0,259,1,0,2297857,2097152,0,0,0,2],
+[0,0,320,1,100,0,0,0,0,0,0,6,0,255,255,0,0,259,1,0,6426637,0,0,0,0,-1],
+[0,133,320,1,100,0,0,0,0,0,0,6,0,255,255,0,0,259,1,0,6426637,0,0,0,0,4],
+[0,266,320,1,100,0,0,0,0,0,0,6,0,255,255,0,0,259,1,0,6426637,0,0,0,0,5],
+[0,400,320,1,100,0,0,0,0,0,0,6,0,255,255,0,0,259,1,0,6426637,0,0,0,0,6],
+[2,590,320,1,100,0,0,0,0,0,0,7,0,255,255,0,0,259,1,0,6438912,0,2244608,0,0,7],
+[2,726,320,1,100,0,0,0,0,0,0,7,0,255,255,0,0,259,1,0,6438912,0,2244608,0,0,8],
+[2,863,320,1,100,0,0,0,0,0,0,7,0,255,255,0,0,259,1,0,6438912,0,2244608,0,0,9],
+[2,1000,320,1,100,0,0,0,0,0,0,7,0,255,255,0,0,259,1,0,6438912,0,2244608,0,0,10]
+],
+"rules_text":"Yukon Freecell\r\n\r\n4x  foundation\r\nThe first card rank:  A\r\nSequence rank:  ascending \r\nSequence suit:  same\r\n\r\n4x  cell\r\nThe first card rank:  K\r\nSequence rank:  descending \r\nSequence suit:  same\r\nMoving group of cards:  any sequence\r\n\r\n4x  tableau\r\nSequence rank:  descending \r\nSequence suit:  alternating color\r\nMoving group of cards:  any sequence\r\n- Rules for moves between cells of the same type\r\nSequence rank:  descending \r\nSequence suit:  alternating color\r\nMoving group of cards:  no\r\n"
+}

@@ -1,0 +1,33 @@
+# The original XM Solitaire look: "modern" card set, back, table and empty-cell strip.
+name = "Classic"
+author = "Petr Lastovicka (XM Solitaire); card art from Pixabay (see _COPYRIGHT_.txt)"
+license = "Code: GPL. Card art 'modern': Pixabay vector, see _COPYRIGHT_.txt for the source link"
+description = "The art bundled with the original XM Solitaire, sliced exactly like the C++ version."
+
+[cards]
+image = "cards.png"        # 1920x920 -> 13 x 4 cards of 147x230 (integer division, as C++)
+columns = 13
+rows = 4
+rank_order = "ace-low"
+suit_order = ["heart", "diamond", "club", "spade"]
+corner_radius = 15         # C++ default "corners" = 15
+outline = "auto"
+
+[back]
+images = ["back.jpg"]
+
+[cell]
+image = "cell.jpg"         # 4800x400 -> 16 slots of 300x400
+
+[table]
+mode = "tile"
+image = "table.jpg"
+
+[ui]
+base = "system"
+accent = "#2f7d4f"
+drop_highlight = "#ffd54a"
+
+[anim]
+shadow = true
+highlight = "#ffd54a"

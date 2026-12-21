@@ -1,0 +1,147 @@
+# Builds the XM-rs Solitaire release packages on GitHub's Windows, Linux and macOS runners
+# with the same scripts used locally (scripts/package.ps1, scripts/package.sh), then attaches
+# them and a SHA256SUMS.txt to a DRAFT release for review before publishing.
+#
+# Start it by pushing a version tag that matches Cargo.toml:
+#   git tag v1.0.0 && git push origin v1.0.0
+# or run it by hand from the Actions tab (packages are then kept as workflow artifacts only).
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check-version:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches Cargo.toml version
+        run: |
+          ver="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)"
+          [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != Cargo.toml v$ver"; exit 1; }
+
+  # Signing is optional: each platform signs only when all of its settings are present, and
+  # otherwise builds unsigned packages (Windows then leaves out the MSIX, which cannot be
+  # installed unsigned). See docs/BUILDING.md, "Signing", for setting them up.
+  windows:
+    needs: check-version
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write # Azure login (OpenID Connect) for Artifact Signing
+    env:
+      SIGN: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '' && vars.ARTIFACT_SIGNING_ENDPOINT != '' && vars.ARTIFACT_SIGNING_ACCOUNT != '' && vars.ARTIFACT_SIGNING_PROFILE != '' && vars.MSIX_PUBLISHER != '' }}
+      XMSOL_MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p xmsol-app --locked
+      - name: Signing
+        shell: bash
+        run: |
+          if [ "$SIGN" = true ]; then echo "Signing with Artifact Signing"
+          else echo "::notice::Windows signing settings not set: building unsigned, without the MSIX"; fi
+      - name: Azure login
+        if: env.SIGN == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign the exe
+        if: env.SIGN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\target\release\xmsol-app.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Package
+        shell: pwsh
+        run: |
+          if ($env:SIGN -eq 'true') { ./scripts/package.ps1 -SkipBuild }
+          else { ./scripts/package.ps1 -SkipBuild -NoMsix }
+      - name: Sign the MSIX
+        if: env.SIGN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: msix
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/*, if-no-files-found: error }
+
+  linux:
+    needs: check-version
+    if: ${{ !failure() && !cancelled() }}
+    # The oldest supported runner, so the binary also runs on older glibc versions.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgtk-3-dev libwayland-dev
+      - run: scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: dist/*.tar.gz, if-no-files-found: error }
+
+  macos:
+    needs: check-version
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: macos-latest
+    env:
+      SIGN: ${{ secrets.MACOS_CERT_P12 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.APPLE_API_KEY_P8 != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/package.sh --universal
+      - name: Sign and notarise
+        run: |
+          if [ "$SIGN" = true ]; then bash packaging/macos/sign-notarize.sh
+          else echo "::notice::macOS signing secrets not set: the app is unsigned"; fi
+        env:
+          XMSOL_ARCH: universal
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: dist/*.zip, if-no-files-found: error }
+
+  publish:
+    needs: [windows, linux, macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts, merge-multiple: true }
+      - name: Checksums
+        run: cd artifacts && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          name: XM-rs Solitaire ${{ github.ref_name }}
+          generate_release_notes: true
+          files: artifacts/*

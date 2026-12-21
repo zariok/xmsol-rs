@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.xmsol_rs.xmsol</id>
+  <name>XM-rs Solitaire</name>
+  <summary>200 solitaire card games</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer_name>John Draughn (based on XM Solitaire by Petr Lastovicka)</developer_name>
+  <description>
+    <p>XM-rs Solitaire is a collection of 200 solitaire card games, including Freecell,
+    Klondike, Fan, Spider, Pyramid and Gaps, with unlimited undo, statistics, themes and
+    user-defined rules.</p>
+    <p>It is based on XM Solitaire by Petr Lastovicka, rewritten in Rust with GPU rendering
+    for Windows, Linux and macOS.</p>
+  </description>
+  <launchable type="desktop-id">xmsol.desktop</launchable>
+  <provides><binary>xmsol-app</binary></provides>
+  <categories><category>Game</category><category>CardGame</category></categories>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="@VERSION@" date="@DATE@"/></releases>
+</component>

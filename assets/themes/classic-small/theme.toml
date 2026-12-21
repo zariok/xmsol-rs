@@ -1,0 +1,25 @@
+# The original built-in (resource) art of XM Solitaire: 71x96 pixel cards.
+name = "Classic (small, built-in)"
+author = "Petr Lastovicka (XM Solitaire); original art author unknown"
+license = "UNCLEAR: provenance of these built-in images is not documented in the original sources"
+description = "The tiny built-in images from xmsol.exe (source/cards.png etc.), shown with nearest-neighbour friendly 71x96 cards."
+
+[cards]
+image = "cards.png"        # 923x384 -> 13 x 4 cards of 71x96
+corner_radius = 15
+outline = "auto"
+
+[back]
+images = ["back.png"]
+
+[cell]
+image = "cell.png"         # 1136x96 -> 16 slots of 71x96
+
+[table]
+mode = "tile"
+image = "table.png"
+
+[ui]
+base = "system"
+accent = "#2f7d4f"
+drop_highlight = "#ffd54a"

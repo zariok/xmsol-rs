@@ -1,0 +1,41 @@
+# Help pages in table-of-contents order (from the original .hhc files).
+# `group` marks pages nested under a heading in the table of contents.
+language = "en"
+
+[[page]]
+id = "how-to-play"
+file = "how-to-play.md"
+title = "How to play"
+
+[[page]]
+id = "menus"
+file = "menus.md"
+title = "Menus"
+
+[[page]]
+id = "options"
+file = "options.md"
+title = "Options"
+
+[[page]]
+id = "whats-new"
+file = "whats-new.md"
+title = "What's new"
+
+[[page]]
+id = "mods-graphics"
+file = "mods-graphics.md"
+title = "Graphics"
+group = "Modifications"
+
+[[page]]
+id = "mods-language"
+file = "mods-language.md"
+title = "Languages"
+group = "Modifications"
+
+[[page]]
+id = "mods-rules"
+file = "mods-rules.md"
+title = "Game rules"
+group = "Modifications"

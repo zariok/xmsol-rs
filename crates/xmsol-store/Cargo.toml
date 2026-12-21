@@ -1,0 +1,18 @@
+[package]
+name = "xmsol-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+directories = "6.0.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+time = { version = "0.3.55", features = ["serde-well-known", "formatting", "parsing"] }
+toml = "1.2.3"
+
+[dev-dependencies]
+proptest = "1.12.0"
+tempfile = "3.27.0"

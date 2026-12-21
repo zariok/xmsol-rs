@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=XM-rs Solitaire
+GenericName=Card games
+Comment=200 solitaire card games: Freecell, Klondike, Spider, Pyramid and more
+Exec=xmsol-app
+Icon=xmsol
+Terminal=false
+Categories=Game;CardGame;
+Keywords=solitaire;cards;freecell;klondike;patience;
+StartupWMClass=xmsol

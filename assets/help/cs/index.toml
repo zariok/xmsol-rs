@@ -1,0 +1,41 @@
+# Help pages in table-of-contents order (from the original .hhc files).
+# `group` marks pages nested under a heading in the table of contents.
+language = "cs"
+
+[[page]]
+id = "how-to-play"
+file = "how-to-play.md"
+title = "Jak hrát"
+
+[[page]]
+id = "menus"
+file = "menus.md"
+title = "Menu"
+
+[[page]]
+id = "options"
+file = "options.md"
+title = "Možnosti"
+
+[[page]]
+id = "whats-new"
+file = "whats-new.md"
+title = "Co je nového"
+
+[[page]]
+id = "mods-graphics"
+file = "mods-graphics.md"
+title = "Obrázky"
+group = "Modifikace"
+
+[[page]]
+id = "mods-language"
+file = "mods-language.md"
+title = "Jazyky"
+group = "Modifikace"
+
+[[page]]
+id = "mods-rules"
+file = "mods-rules.md"
+title = "Pravidla her"
+group = "Modifikace"
