@@ -7,7 +7,7 @@ use egui::{Color32, ColorImage, Context, Id, LayerId, Order, Painter, Pos2, RawI
 use xmsol_app::theme::{CardFace, CardPainter, Suit, ThemeLibrary, ThemeSelection};
 use xmsol_app::win_anim::card_bitmap::CardBitmap;
 use xmsol_app::win_anim::fireworks::{
-    CLIMB, Colors, DAWN, DROP, Fireworks, PAUSE, Sequence, Stage, Style, in_suit, schedule,
+    CLIMB, Colors, DAWN, DROP, Fireworks, GATHER, PAUSE, Sequence, Stage, Style, in_suit, schedule,
     suit_outline,
 };
 use xmsol_app::win_anim::{
@@ -84,10 +84,10 @@ fn the_show_starts_slowly_and_ends_in_a_grand_finale() {
         let mut rng = Rng::new(seed);
         let s = schedule(n, canvas, &mut rng);
         assert_eq!(s.len(), n);
-        assert_eq!(s[0].launch, 0.0);
+        assert_eq!(s[0].launch, GATHER);
         assert!(s.windows(2).all(|w| w[0].launch <= w[1].launch), "{n}");
         for x in &s {
-            let climb = x.burst_time - x.launch - DROP;
+            let climb = x.burst_time - x.launch;
             assert!(
                 climb >= CLIMB.0 - 1e-3 && climb <= CLIMB.1 + 1e-3,
                 "{n}: {climb}"
@@ -145,7 +145,7 @@ fn same_seed_same_show() {
 }
 
 #[test]
-fn cards_drop_to_the_bottom_then_climb_and_burst() {
+fn all_cards_go_down_first_then_only_climb_and_burst() {
     let (w, h) = (1280.0_f32, 720.0_f32);
     let mut f = started(52, 9);
     let mut peak = 0;
@@ -153,13 +153,20 @@ fn cards_drop_to_the_bottom_then_climb_and_burst() {
     while f.step(FIXED_DT) == AnimState::Running {
         let t = f.time();
         for r in f.rockets() {
-            let age = t - r.slot.launch;
+            let age = t - r.leaves;
+            // nothing comes down once the show has begun
+            if t >= GATHER {
+                assert!(!matches!(r.stage, Stage::Waiting | Stage::Dropping));
+            } else {
+                assert!(!matches!(r.stage, Stage::Climbing | Stage::Burst));
+            }
             match r.stage {
                 Stage::Waiting => assert!(age < 0.0),
                 Stage::Dropping => assert!((0.0..DROP + 1e-4).contains(&age)),
+                Stage::Ready => assert!(age >= DROP - 1e-4 && r.pos == r.slot.pad),
                 Stage::Climbing => {
                     assert!(
-                        age >= DROP - 1e-4 && t < r.slot.burst_time + 1e-4,
+                        t >= r.slot.launch - 1e-4 && t < r.slot.burst_time + 1e-4,
                         "card {}",
                         r.card
                     );
