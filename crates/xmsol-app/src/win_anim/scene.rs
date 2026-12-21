@@ -370,6 +370,19 @@ impl Props {
         i: usize,
         pose: &Pose,
     ) {
+        self.draw_top(out, env, view, i, pose, 1.0);
+    }
+
+    /// Draw the upper `share` of card `i` (1 is all of it).
+    pub fn draw_top(
+        &self,
+        out: &mut Vec<Shape>,
+        env: &PaintEnv<'_>,
+        view: &View,
+        i: usize,
+        pose: &Pose,
+        share: f32,
+    ) {
         if pose.scale <= 0.01 {
             return;
         }
@@ -394,10 +407,11 @@ impl Props {
         // reach a little past the card into the clear border of the atlas: the texture filter
         // then smooths the edges
         let m = [1.2 / (w * pose.scale), 1.2 / (h * pose.scale)].map(|v| v.min(0.06));
+        let end = if share < 1.0 { share } else { 1.0 + m[1] };
         for j in 0..=GRID.1 {
             for k in 0..=GRID.0 {
                 let u = -m[0] + (1.0 + 2.0 * m[0]) * k as f32 / GRID.0 as f32;
-                let v = -m[1] + (1.0 + 2.0 * m[1]) * j as f32 / GRID.1 as f32;
+                let v = -m[1] + (end + m[1]) * j as f32 / GRID.1 as f32;
                 mesh.vertices.push(Vertex {
                     pos: point(env, corner(u, v)),
                     uv: pos2(
@@ -421,7 +435,7 @@ impl Props {
         // from breaking up. Not a closed outline: where that turns at the sharp corners of a
         // sliver, the joint sticks out far across the board.
         let thin = 1.0 - self.shows(view, pose) / THIN;
-        if thin > 0.0 {
+        if thin > 0.0 && share >= 1.0 {
             let t = if facing {
                 self.tints[i]
             } else {

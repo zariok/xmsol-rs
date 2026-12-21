@@ -166,6 +166,44 @@ fn the_domino_wave_runs_from_the_first_card_to_the_last() {
 }
 
 #[test]
+fn every_domino_lies_on_the_one_it_falls_on() {
+    for n in [16, 20, 52, 104, 156, 208] {
+        // enough seeds for all the shapes
+        for seed in 0..16 {
+            let mut f = Dominoes::default();
+            f.start(setup(n, [1200, 725], CARD, seed, 1.0));
+            while f.step(FIXED_DT) == AnimState::Running {}
+            let order = f.draw_order();
+            let at = |i, whole: bool| {
+                let is = |&(j, share): &(usize, f32)| j == i && (share == 1.0) == whole;
+                order.iter().position(is)
+            };
+            let cards = f.dominoes();
+            for (i, c) in cards.iter().enumerate() {
+                let whole = at(i, true).expect("every card is drawn");
+                let Some(next) = c.next else { continue };
+                // over it, if only with the part that is not covered by others
+                let under = at(next, true).unwrap();
+                assert!(
+                    whole > under || at(i, false).is_some_and(|part| part > under),
+                    "{n} cards, seed {seed}: {i} is under {next}"
+                );
+                // it does reach that card, and does not stick out beside it
+                let o = &cards[next];
+                let height = c.pose.scale * CARD[1] as f32;
+                let head = |k: usize| c.base[k] + c.ahead[k] * height - o.base[k];
+                let along = head(0) * o.ahead[0] + head(1) * o.ahead[1];
+                let aside = (head(0) * o.ahead[1] - head(1) * o.ahead[0]).abs();
+                assert!(
+                    aside < 0.55 * height && (-0.55 * height..height).contains(&along),
+                    "{n} cards, seed {seed}: {i} misses {next}, {along} {aside} of {height}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn the_domino_shape_lies_inside_the_board() {
     for (n, canvas) in [
         (2, BOARD),

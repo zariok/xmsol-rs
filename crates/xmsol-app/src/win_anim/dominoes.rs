@@ -45,6 +45,8 @@ const LAP: f32 = 1.7;
 const HOLD: f32 = 1.0;
 /// Fewer cards than this just stand in an arc.
 const FEW: usize = 16;
+/// A line of cards ends where the way turns by more than this.
+const CORNER: f32 = 0.7;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Domino {
@@ -55,8 +57,12 @@ pub struct Domino {
     pub tip_at: f32,
     fall: f32,
     rest: f32,
-    /// The next card stands in the same line.
-    linked: bool,
+    /// The card it falls on, if any.
+    pub next: Option<usize>,
+    /// That card stands round a corner, or was the first to fall.
+    corner: bool,
+    /// Distance to the next card of its line.
+    gap: f32,
     /// How far it has tipped (0 stands upright).
     pub angle: f32,
     pub pose: Pose,
@@ -71,6 +77,16 @@ pub struct Dominoes {
     time: f32,
     fallen_at: f32,
     laps: f32,
+    loops: Vec<Loop>,
+}
+
+/// Cards that fall in a circle: the last one comes down on the first.
+#[derive(Clone, Copy, Debug)]
+struct Loop {
+    first: usize,
+    last: usize,
+    /// A card in the middle of a line, where the drawing order starts.
+    cut: usize,
 }
 
 /// The strokes of the shape to lay out, `y` down, any scale.
@@ -108,6 +124,65 @@ fn length(path: &[[f32; 2]]) -> f32 {
     path.windows(2)
         .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
         .sum()
+}
+
+/// A stretch of a stroke without sharp corners.
+struct Line {
+    path: Vec<[f32; 2]>,
+    /// The line that goes on where this one ends (itself for a round loop).
+    next: Option<usize>,
+}
+
+fn same(a: [f32; 2], b: [f32; 2]) -> bool {
+    (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-3
+}
+
+/// Cut the strokes at their sharp corners, each line leading into the next.
+fn lines(mut strokes: Vec<Vec<[f32; 2]>>) -> Vec<Line> {
+    // put together pieces that go on from one another
+    let mut i = 0;
+    while i < strokes.len() {
+        let end = strokes[i][strokes[i].len() - 1];
+        match (0..strokes.len()).find(|&j| j != i && same(end, strokes[j][0])) {
+            Some(j) => {
+                let more = strokes.remove(j);
+                i -= usize::from(j < i);
+                strokes[i].extend_from_slice(&more[1..]);
+            }
+            None => i += 1,
+        }
+    }
+    let mut out: Vec<Line> = Vec::new();
+    for mut s in strokes {
+        s.dedup_by(|a, b| same(*a, *b));
+        let closed = s.len() > 3 && same(s[0], s[s.len() - 1]);
+        let sharp = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| {
+            let (p, q) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+            let turn = (p[0] * q[1] - p[1] * q[0]).atan2(p[0] * q[0] + p[1] * q[1]);
+            turn.abs() > CORNER
+        };
+        if closed {
+            // start at a corner, if there is one
+            s.pop();
+            let n = s.len();
+            let at = (0..n).find(|&k| sharp(s[(k + n - 1) % n], s[k], s[(k + 1) % n]));
+            s.rotate_left(at.unwrap_or(0));
+            s.push(s[0]);
+        }
+        let first = out.len();
+        let mut path = vec![s[0]];
+        for k in 1..s.len() {
+            path.push(s[k]);
+            if k + 1 < s.len() && sharp(s[k - 1], s[k], s[k + 1]) {
+                let next = Some(out.len() + 1);
+                out.push(Line { path, next });
+                path = vec![s[k]];
+            }
+        }
+        let next = closed.then_some(first);
+        out.push(Line { path, next });
+    }
+    out
 }
 
 /// The point `d` along `path`.
@@ -197,37 +272,60 @@ impl Dominoes {
         (t > 0.0 && t < self.laps).then(|| t.fract() * self.cards.len() as f32)
     }
 
-    /// Drawing order: back to front, except that neighbours in the line follow which of them
-    /// lies over the other.
-    fn order(&self, view: &View) -> Vec<usize> {
+    /// Drawing order: back to front, except that a card and the one it falls on follow which of
+    /// them lies over the other. With each card goes the share of it to draw, from the top.
+    pub fn draw_order(&self) -> Vec<(usize, f32)> {
+        let Some(view) = &self.view else {
+            return vec![];
+        };
         let n = self.cards.len();
         let eye = view.toward_viewer();
         let depth: Vec<f32> = self.cards.iter().map(|c| view.depth(c.pose.pos)).collect();
+        // Is card i over the one it falls on? Round a corner that is settled as it comes down.
+        let over = |i: usize| {
+            let c = &self.cards[i];
+            let next = c.next.filter(|_| !c.corner || c.angle > 0.3)?;
+            // card i is on the face side of the next one
+            Some((next, dot(self.cards[next].pose.normal(), eye) > 0.0))
+        };
+        // In a fallen loop every card lies over the next, all the way round. No order can show
+        // that: start with the card at the cut, and put what is seen of it on top again.
+        let round: Vec<&Loop> = self
+            .loops
+            .iter()
+            .filter(|l| (l.first..=l.last).all(|i| over(i).is_some_and(|(_, o)| o)))
+            .collect();
         // after[i]: cards that must wait for i; waits[i]: how many i waits for
         let mut after = vec![Vec::new(); n];
         let mut waits = vec![0u32; n];
-        for i in 0..n.saturating_sub(1) {
-            if !self.cards[i].linked {
+        for i in 0..n {
+            let Some((next, over)) = over(i) else {
+                continue;
+            };
+            if round.iter().any(|l| l.cut == i) {
                 continue;
             }
-            // card i is on the face side of card i + 1
-            let (first, then) = if dot(self.cards[i + 1].pose.normal(), eye) > 0.0 {
-                (i + 1, i)
-            } else {
-                (i, i + 1)
-            };
+            let (first, then) = if over { (next, i) } else { (i, next) };
             after[first].push(then);
             waits[then] += 1;
         }
         let mut ready: Vec<usize> = (0..n).filter(|&i| waits[i] == 0).collect();
-        let mut out = Vec::with_capacity(n);
+        let mut out = Vec::with_capacity(n + 8);
         while let Some(at) = (0..ready.len()).min_by(|&a, &b| {
             depth[ready[a]]
                 .total_cmp(&depth[ready[b]])
                 .then(ready[a].cmp(&ready[b]))
         }) {
             let i = ready.swap_remove(at);
-            out.push(i);
+            out.push((i, 1.0));
+            if let Some(l) = round.iter().find(|l| l.cut + 1 == i) {
+                // this card came last but lies under those before it
+                let height = self.card_height();
+                let reach = (height / self.cards[l.cut].gap.max(1.0) - 1.0).ceil() as usize;
+                for j in (l.first..=l.cut).rev().take(reach.max(1)) {
+                    out.push((j, (self.cards[j].gap / height).min(1.0)));
+                }
+            }
             for &j in &after[i] {
                 waits[j] -= 1;
                 if waits[j] == 0 {
@@ -236,6 +334,11 @@ impl Dominoes {
             }
         }
         out
+    }
+
+    /// Height of a standing card.
+    fn card_height(&self) -> f32 {
+        self.props.as_ref().map_or(0.0, |p| p.card()[1]) * self.size
     }
 }
 
@@ -259,14 +362,15 @@ impl WinAnimation for Dominoes {
         self.laps = if setup.options.length > 1.2 { 2.0 } else { 1.0 };
         let props = Props::new(setup);
         let (n, canvas, card) = (props.len(), props.canvas(), props.card());
-        let paths = strokes(n, &mut rng);
         // on the table a path is stretched so that it looks right from the camera
         let lie = |p: [f32; 2]| [p[0], p[1] / TILT.sin()];
-        let paths: Vec<Vec<[f32; 2]>> = paths
-            .iter()
-            .map(|p| p.iter().map(|&q| lie(q)).collect())
+        let strokes = strokes(n, &mut rng)
+            .into_iter()
+            .map(|p| p.into_iter().map(lie).collect())
             .collect();
-        let all = paths.iter().flatten();
+        let lines = lines(strokes);
+        let paths: Vec<&[[f32; 2]]> = lines.iter().map(|l| l.path.as_slice()).collect();
+        let all = paths.iter().copied().flatten();
         let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
         for p in all {
             for a in 0..2 {
@@ -290,7 +394,7 @@ impl WinAnimation for Dominoes {
             let height = (TALL * gap).min(card[1]);
             let flat = view_at([0.0, 0.0]);
             let (mut top, mut end) = ([f32::MAX; 2], [f32::MIN; 2]);
-            for p in paths.iter().flatten() {
+            for p in paths.iter().copied().flatten() {
                 for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                     let q = flat.project([
                         (p[0] - mid[0]) * fit + x * height * 0.7,
@@ -312,43 +416,93 @@ impl WinAnimation for Dominoes {
         };
         self.size = height / card[1];
         let mut cards: Vec<Domino> = Vec::with_capacity(n);
-        for (path, (&len, k)) in paths.iter().zip(lengths.iter().zip(share(n, &lengths))) {
-            let closed = path.len() > 2 && path[0] == path[path.len() - 1];
-            let step = len / if closed { k } else { k.max(2) - 1 } as f32;
+        let counts = share(n, &lengths);
+        // where the cards of each line begin
+        let begins: Vec<usize> = counts
+            .iter()
+            .scan(0, |sum, k| Some(std::mem::replace(sum, *sum + k)))
+            .collect();
+        for (at, (line, &k)) in lines.iter().zip(&counts).enumerate() {
+            let len = lengths[at] * fit;
+            let round = line.next == Some(at);
+            // the last card ends where the line does; at a corner it covers the corner
+            let past = if line.next.is_some() {
+                card[0] / card[1] * height / 2.0
+            } else {
+                0.0
+            };
+            let step = if round {
+                len / k as f32
+            } else {
+                ((len + past - height) / (k.max(2) - 1) as f32).max(0.2 * gap)
+            };
+            let on_path = |d: f32| {
+                let q = if round {
+                    along(&line.path, d.rem_euclid(len) / fit)
+                } else {
+                    along(&line.path, d.min(len) / fit)
+                };
+                let mut q = [(q[0] - mid[0]) * fit, (q[1] - mid[1]) * fit];
+                // straight on past the end
+                if !round && d > len {
+                    let [.., a, b] = line.path[..] else { return q };
+                    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
+                    for c in 0..2 {
+                        q[c] += (b[c] - a[c]) / l * (d - len);
+                    }
+                }
+                q
+            };
             for j in 0..k {
-                if cards.len() == n {
+                let i = cards.len();
+                if i == n {
                     break;
                 }
+                // the card falls so that its upper edge comes down on the path too
                 let d = j as f32 * step;
-                let p = along(path, d);
-                let (a, b) = (
-                    along(path, (d - step * 0.6).max(0.0)),
-                    along(path, (d + step * 0.6).min(len)),
-                );
-                let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
-                let ahead = if l > 1e-5 {
-                    [(b[0] - a[0]) / l, (b[1] - a[1]) / l, 0.0]
+                let (p, q) = (on_path(d), on_path(d + height));
+                let l = (q[0] - p[0]).hypot(q[1] - p[1]);
+                let ahead = if l > 1e-3 {
+                    [(q[0] - p[0]) / l, (q[1] - p[1]) / l, 0.0]
                 } else {
                     [1.0, 0.0, 0.0]
                 };
-                let i = cards.len();
+                let corner = j + 1 == k;
+                let next = if corner {
+                    line.next.map(|l| begins[l])
+                } else {
+                    Some(i + 1)
+                };
+                let next = next.filter(|&next| next < n && next != i);
                 cards.push(Domino {
-                    base: [(p[0] - mid[0]) * fit, (p[1] - mid[1]) * fit, 0.0],
+                    base: [p[0], p[1], 0.0],
                     ahead,
                     deal_at: 0.0,
                     tip_at: 0.0,
                     fall: 0.0,
-                    rest: if j + 1 == k {
-                        std::f32::consts::FRAC_PI_2
-                    } else {
+                    rest: if next.is_some() {
                         REST
+                    } else {
+                        std::f32::consts::FRAC_PI_2
                     },
-                    linked: j + 1 < k,
+                    next,
+                    corner,
+                    gap: step,
                     angle: 0.0,
                     pose: view.flat(props.home(i)),
                 });
             }
         }
+        self.loops = (0..cards.len())
+            .filter_map(|last| {
+                let first = cards[last].next.filter(|&first| first < last)?;
+                let longest = (0..lines.len())
+                    .filter(|&l| (first..=last).contains(&begins[l]))
+                    .max_by_key(|&l| counts[l])?;
+                let cut = begins[longest] + counts[longest] / 2;
+                (cut < last).then_some(Loop { first, last, cut })
+            })
+            .collect();
         let gap_t = DEAL_GAP.min(DEAL_SPAN / n as f32);
         let first = gap_t * n as f32 + DEAL + PAUSE;
         let step = WAVE_GAP.min(WAVE / n as f32);
@@ -428,13 +582,17 @@ impl WinAnimation for Dominoes {
         let mut shadows = Mesh::default();
         let mut shapes = Vec::new();
         let mut flying = Vec::new();
-        for i in self.order(view) {
+        for (i, share) in self.draw_order() {
             let c = &self.cards[i];
             if self.time <= c.deal_at {
                 continue;
             }
             if self.time < c.deal_at + DEAL {
                 flying.push(i);
+                continue;
+            }
+            if share < 1.0 {
+                props.draw_top(&mut shapes, env, view, i, &c.pose, share);
                 continue;
             }
             props.shadow(&mut shadows, env, view, &c.pose);
@@ -456,7 +614,7 @@ impl WinAnimation for Dominoes {
                     break;
                 }
                 let i = (at as usize).min(n - 1);
-                let j = if self.cards[i].linked { i + 1 } else { i };
+                let j = self.cards[i].next.unwrap_or(i);
                 let p = add(
                     scale(self.cards[i].pose.pos, 1.0 - at.fract()),
                     scale(self.cards[j].pose.pos, at.fract()),
