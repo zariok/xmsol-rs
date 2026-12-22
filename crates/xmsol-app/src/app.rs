@@ -144,8 +144,9 @@ impl XmsolApp {
         let tr = Tr::new(&session.settings.language);
         let lib = ThemeLibrary::new(session.paths.user_root.clone());
         let mut selection = selection_from_settings(&session.settings);
-        if let Some(t) = &cli.theme {
-            selection = ThemeSelection::with_theme(t);
+        match cli.selection(&lib, selection.clone()) {
+            Ok(s) => selection = s,
+            Err(e) => session.warnings.push(e),
         }
         let selection = lib.settle_parts_only(selection);
         if let Some(m) = cli.mode {
