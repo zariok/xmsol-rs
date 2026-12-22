@@ -4,7 +4,7 @@
 
 use egui::{Mesh, Painter, Shape};
 
-use super::fireworks::{CLUB_LOBES, CLUB_R, outline_runs, stem_path};
+use super::fireworks::outline_runs;
 use super::origami::{V3, add, cross, dot, scale};
 use super::scene::{Pose, Props, Rot, Show, View, smooth};
 use super::{AnimState, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
@@ -89,6 +89,10 @@ struct Loop {
     cut: usize,
 }
 
+/// Radius of the club's circles, and their middles: each touches the other two.
+const CLUB_R: f32 = 0.34;
+const CLUB_LOBES: [[f32; 2]; 3] = [[0.0, -0.509], [-0.34, 0.08], [0.34, 0.08]];
+
 /// The club: round the top circle clockwise from its foot, round the left one clockwise and the
 /// right one the other way, both from the side toward the middle and the top, then the stem.
 fn club() -> Vec<Vec<[f32; 2]>> {
@@ -106,7 +110,10 @@ fn club() -> Vec<Vec<[f32; 2]>> {
                 .collect()
         })
         .collect();
-    out.push(stem_path());
+    // the stem hangs on the lower circles
+    let a = 40f32.to_radians();
+    let (x, y) = (CLUB_R * (1.0 - a.cos()), 0.08 + CLUB_R * a.sin());
+    out.push(vec![[-x, y], [-0.28, 0.95], [0.28, 0.95], [x, y]]);
     out
 }
 
@@ -675,6 +682,13 @@ mod tests {
         assert!(from(0)[0] > 0.0 && from(0)[1] > 0.9 * CLUB_R);
         assert!(from(1)[0] > 0.0 && from(1)[1] < 0.0);
         assert!(from(2)[0] < 0.0 && from(2)[1] < 0.0);
+        // the circles touch, and the stem begins and ends on one
+        let far = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+            assert!((far(mid(a), mid(b)) - 2.0 * CLUB_R).abs() < 1e-3);
+        }
+        assert!((far(c[3][0], mid(1)) - CLUB_R).abs() < 1e-3);
+        assert!((far(c[3][3], mid(2)) - CLUB_R).abs() < 1e-3);
         // every circle closes on itself, the stem does not
         let l = lines(c);
         assert!((0..3).all(|k| l[k].next == Some(k)));
