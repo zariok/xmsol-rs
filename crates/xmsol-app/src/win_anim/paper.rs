@@ -1,4 +1,4 @@
-//! Folding models for more paper shapes than the butterfly: a crane and a paper plane. Pure
+//! Folding models for more paper shapes than the butterfly: a crane, a paper plane and a rocket. Pure
 //! geometry on the crease maths of [`super::origami`], plus drawing a folded card.
 //!
 //! Both are described for the left half of the card; the right half is its mirror image. Card
@@ -41,6 +41,10 @@ pub trait Folding {
     fn layer(&self, part: u8, above: bool) -> i8 {
         let l = part_of(part) as i8;
         if above { l } else { -l }
+    }
+    /// Brightness of a part once folded, beside the light on it.
+    fn tone(&self, _part: u8) -> f32 {
+        1.0
     }
 }
 
@@ -307,6 +311,203 @@ impl Folding for Plane {
     }
 }
 
+// ---- rocket ----------------------------------------------------------------------------------
+
+/// The rocket, `f` folded, nose up. The upper corners fold over the front and make the nose; the
+/// sides fold behind; and what is left of them folds out again along a slant, as fins that grow
+/// wider toward the tail. No crease needs a cut. The middle of the face is the body.
+#[derive(Clone, Copy, Debug)]
+pub struct Rocket {
+    pub f: f32,
+    /// The card's width divided by its height.
+    pub aspect: f32,
+}
+
+/// Where the sides fold behind (a share of the width), and the slope of the nose and of the
+/// fins' crease in degrees from the middle line.
+const SIDE: f32 = 0.31;
+const NOSE_SLOPE: f32 = 34.0;
+const FIN_SLOPE: f32 = 12.5;
+/// The fins stay a little open.
+const FIN_OPEN: f32 = 0.5;
+
+// What has happened to a part of the rocket, added up.
+const IN_NOSE: u8 = 1;
+const BEHIND: u8 = 2;
+const FIN: u8 = 4;
+
+/// A crease: two points in card widths from the upper left corner, the side that moves being on
+/// the left of the way from the first to the second (seen with `y` down).
+type Crease = ([f32; 2], [f32; 2]);
+
+fn side_of((a, b): Crease, p: [f32; 2]) -> f32 {
+    (b[1] - a[1]) * (p[0] - a[0]) - (b[0] - a[0]) * (p[1] - a[1])
+}
+
+/// Mirror image of `p` in the line of the crease.
+fn mirrored((a, b): Crease, p: [f32; 2]) -> [f32; 2] {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let k = 2.0 * side_of((a, b), p) / (d[0] * d[0] + d[1] * d[1]);
+    [p[0] - k * d[1], p[1] + k * d[0]]
+}
+
+impl Rocket {
+    /// The creases in the order they are made, each on the card as folded so far, with the part
+    /// flag of what it moves.
+    fn creases(&self) -> [(u8, Crease); 3] {
+        let h = 1.0 / self.aspect;
+        let nose = NOSE_SLOPE.to_radians().tan();
+        let fin = FIN_SLOPE.to_radians().tan();
+        [
+            (IN_NOSE, ([0.5, 0.0], [0.5 - nose * h, h])),
+            (BEHIND, ([SIDE, 0.0], [SIDE, h])),
+            (FIN, ([SIDE, h], [SIDE + fin * h, 0.0])),
+        ]
+    }
+
+    /// Does this crease move what is at `p` (as folded so far) of `part`? Only the sides that
+    /// went behind come out again.
+    fn moves(flag: u8, crease: Crease, part: u8, p: [f32; 2]) -> f32 {
+        if flag == FIN && part & BEHIND == 0 {
+            1.0
+        } else {
+            side_of(crease, p)
+        }
+    }
+}
+
+impl Folding for Rocket {
+    fn panels(&self) -> Vec<(u8, Vec<[f32; 2]>)> {
+        let h = 1.0 / self.aspect;
+        // corners as (on the card, where it lies after the folds so far)
+        let whole: Vec<([f32; 2], [f32; 2])> = [[0.0, 0.0], [0.5, 0.0], [0.5, h], [0.0, h]]
+            .map(|p| (p, p))
+            .to_vec();
+        let mut parts = vec![(0u8, whole)];
+        for (flag, crease) in self.creases() {
+            let mut next = Vec::new();
+            for (part, poly) in parts {
+                let d: Vec<f32> = poly
+                    .iter()
+                    .map(|c| Self::moves(flag, crease, part, c.1))
+                    .collect();
+                let (mut stay, mut go) = (Vec::new(), Vec::new());
+                for i in 0..poly.len() {
+                    let j = (i + 1) % poly.len();
+                    if d[i] >= 0.0 {
+                        stay.push(poly[i]);
+                    } else {
+                        go.push(poly[i]);
+                    }
+                    if (d[i] >= 0.0) != (d[j] >= 0.0) {
+                        let k = d[i] / (d[i] - d[j]);
+                        let mix =
+                            |a: [f32; 2], b: [f32; 2]| [0, 1].map(|c| a[c] + (b[c] - a[c]) * k);
+                        let c = (mix(poly[i].0, poly[j].0), mix(poly[i].1, poly[j].1));
+                        stay.push(c);
+                        go.push(c);
+                    }
+                }
+                for c in &mut go {
+                    c.1 = mirrored(crease, c.1);
+                }
+                next.extend([(part, stay), (part | flag, go)]);
+            }
+            next.retain(|(_, p)| p.len() > 2);
+            parts = next;
+        }
+        parts
+            .into_iter()
+            .map(|(part, poly)| {
+                let uv = poly.iter().map(|(p, _)| [p[0], p[1] * self.aspect]);
+                (part, uv.collect())
+            })
+            .collect()
+    }
+
+    fn place(&self, part: u8, uv: [f32; 2], size: [f32; 2]) -> V3 {
+        let mut p = flat(uv, size);
+        let angles = [
+            FLAT * span(self.f, 0.0, 0.4),
+            -FLAT * span(self.f, 0.35, 0.7),
+            -(FLAT - FIN_OPEN) * span(self.f, 0.65, 1.0),
+        ];
+        for ((flag, (a, b)), angle) in self.creases().into_iter().zip(angles) {
+            if part & flag != 0 {
+                // a point well on the side that moves
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let out = [a[0] + d[0] / 2.0 - d[1], a[1] + d[1] / 2.0 + d[0]];
+                let on = |q: [f32; 2]| [q[0], q[1] * self.aspect];
+                p = fold(p, on(a), on(b), on(out), angle, size);
+            }
+        }
+        p
+    }
+
+    fn layer(&self, part: u8, above: bool) -> i8 {
+        // from the back: the fins, the sides, the body, the nose
+        let nose = part & IN_NOSE != 0;
+        let l = match (part & FIN != 0, part & BEHIND != 0, nose) {
+            (true, _, false) => 0,
+            (true, _, true) => 1,
+            (_, true, true) => 2,
+            (_, true, false) => 3,
+            (_, _, false) => 4,
+            _ => 5,
+        };
+        if above { l } else { -l }
+    }
+
+    fn tone(&self, part: u8) -> f32 {
+        // the fins lie behind the body: darker, so they stand out from it
+        if part & FIN != 0 {
+            1.0 - 0.25 * span(self.f, 0.65, 1.0)
+        } else {
+            1.0
+        }
+    }
+}
+
+/// A triangle of a folded card seen from straight above, as it is drawn.
+#[derive(Clone, Copy, Debug)]
+pub struct Facet {
+    /// Corners from the middle of the card, for a card of the given size.
+    pub at: [[f32; 2]; 3],
+    /// The same corners on the picture, and whether that is the face or the back.
+    pub uv: [[f32; 2]; 3],
+    pub face: bool,
+    /// Brightness, 0 to 1.
+    pub shade: f32,
+}
+
+/// The triangles of a card of `size` folded as `f`, the lowest first.
+pub fn facets(f: &dyn Folding, tris: &[Tri], size: [f32; 2]) -> Vec<Facet> {
+    let light = normalize(LIGHT);
+    let mut out: Vec<(i8, f32, Facet)> = tris
+        .iter()
+        .map(|&(part, uv)| {
+            let w = uv.map(|t| placed(f, part, t, size));
+            let n = normalize(cross(sub(w[1], w[0]), sub(w[2], w[0])));
+            let area = |p: [[f32; 2]; 3]| {
+                (p[1][0] - p[0][0]) * (p[2][1] - p[0][1])
+                    - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0])
+            };
+            let at = w.map(|p| [p[0], p[1]]);
+            let face = (area(at) > 0.0) == (area(uv) > 0.0);
+            let facet = Facet {
+                at,
+                uv: uv.map(|[u, v]| [if face { u } else { 1.0 - u }, v]),
+                face,
+                shade: f.tone(part)
+                    * (0.5 + 0.5 * dot(n, light).abs() / light[2].max(dot(n, light).abs())),
+            };
+            (f.layer(part, true), w.iter().map(|p| p[2]).sum(), facet)
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    out.into_iter().map(|x| x.2).collect()
+}
+
 // ---- drawing ---------------------------------------------------------------------------------
 
 const LIGHT: V3 = [-0.35, -0.5, 0.79];
@@ -388,7 +589,64 @@ mod tests {
                 f,
                 aspect: SIZE[0] / SIZE[1],
             }),
+            Box::new(Rocket {
+                f,
+                aspect: SIZE[0] / SIZE[1],
+            }),
         ]
+    }
+
+    #[test]
+    fn the_rockets_creases_do_not_tear() {
+        // corners shared by several parts stay together
+        for k in 0..=40 {
+            let m = Rocket {
+                f: k as f32 / 40.0,
+                aspect: SIZE[0] / SIZE[1],
+            };
+            let all: Vec<_> = m
+                .panels()
+                .into_iter()
+                .flat_map(|(part, uv)| uv.into_iter().map(move |t| (part, t)))
+                .collect();
+            for &(a, s) in &all {
+                for &(b, t) in &all {
+                    if (s[0] - t[0]).hypot(s[1] - t[1]) < 1e-4 {
+                        let d = sub(m.place(a, s, SIZE), m.place(b, t, SIZE));
+                        assert!(dot(d, d).sqrt() < 6.0, "{a} {b} {s:?} at {}", m.f);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_rocket_has_a_nose_a_slim_body_and_fins() {
+        let m = Rocket {
+            f: 1.0,
+            aspect: SIZE[0] / SIZE[1],
+        };
+        let facets = facets(&m, &triangles(&m), SIZE);
+        // half the width at a height, 0 at the top and 1 at the tail
+        let half = |v: f32| {
+            let y = (v - 0.5) * SIZE[1];
+            let mut x = 0.0f32;
+            for f in &facets {
+                for k in 0..3 {
+                    let (a, b) = (f.at[k], f.at[(k + 1) % 3]);
+                    if (a[1] <= y) != (b[1] <= y) {
+                        x = x.max(a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]));
+                    }
+                }
+            }
+            x / SIZE[0]
+        };
+        assert!(half(0.03) < 0.05, "{}", half(0.03));
+        assert!((half(0.4) - (0.5 - SIDE)).abs() < 0.02, "{}", half(0.4));
+        assert!(half(0.9) > 0.33, "{}", half(0.9));
+        // the nose shows the back of the card, the body its face
+        let top = facets.last().unwrap();
+        assert!(!top.face && facets.iter().any(|f| f.face));
     }
 
     #[test]

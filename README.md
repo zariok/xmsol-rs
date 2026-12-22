@@ -60,8 +60,8 @@ Everything the original does is still here:
 - **Win animations:** cards leap off the foundations, bounce along the board and leave
   trails behind them; or each card folds itself, origami style, into a paper butterfly that
   flutters around the board for a time you choose, then flies away; or a fireworks show at
-  night, where each card climbs into the sky on a tail of sparks and bursts into the shape of its
-  suit, building up to a grand finale; or the cards drift down like falling leaves, swinging
+  night, where each card folds into a paper rocket, climbs into the sky on a tail of sparks and
+  bursts into the shape of its suit, building up to a grand finale; or the cards drift down like falling leaves, swinging
   and spinning, and land flat in a loose pile across the whole bottom of the board.
 - **Six more shows:** a domino run, a house of cards, a card magician, a galaxy of cards, a flock of
   paper cranes and a squadron of paper planes. Any of them can be played again from the win

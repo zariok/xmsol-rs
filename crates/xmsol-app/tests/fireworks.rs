@@ -80,7 +80,7 @@ fn the_show_starts_slowly_and_ends_in_a_grand_finale() {
         let mut rng = Rng::new(seed);
         let s = schedule(n, canvas, &mut rng);
         assert_eq!(s.len(), n);
-        assert_eq!(s[0].launch, GATHER);
+        assert!((s[0].launch - GATHER).abs() < 1e-4);
         assert!(s.windows(2).all(|w| w[0].launch <= w[1].launch), "{n}");
         for x in &s {
             let climb = x.burst_time - x.launch;
@@ -161,6 +161,7 @@ fn all_cards_go_down_first_then_only_climb_and_burst() {
                 Stage::Dropping => assert!((0.0..DROP + 1e-4).contains(&age)),
                 Stage::Ready => assert!(age >= DROP - 1e-4 && r.pos == r.slot.pad),
                 Stage::Climbing => {
+                    assert_eq!(r.folded(t), 1.0, "card {} is not folded yet", r.card);
                     assert!(
                         t >= r.slot.launch - 1e-4 && t < r.slot.burst_time + 1e-4,
                         "card {}",
@@ -301,6 +302,32 @@ fn frame_cost_in_a_four_deck_finale() {
     let mut f = Fireworks::default();
     f.start(setup(208, [1920, 1000], [110, 150], 2, 12.0));
     let layer = LayerId::new(Order::Foreground, Id::unique("fireworks-test"));
+    let average = |f: &mut Fireworks, frames: u32| {
+        let t = Instant::now();
+        for _ in 0..frames {
+            f.step(FIXED_DT);
+            f.step(FIXED_DT);
+            frame(&ctx, || {
+                let painter = Painter::new(ctx.clone(), layer, Rect::EVERYTHING);
+                let env = PaintEnv {
+                    ctx: &ctx,
+                    cp: &cp,
+                    origin: Pos2::ZERO,
+                    ppp: 1.0,
+                };
+                f.paint(&painter, &env);
+            });
+        }
+        t.elapsed() / frames
+    };
+    // while all cards fold
+    for _ in 0..(0.8 / FIXED_DT) as usize {
+        f.step(FIXED_DT);
+    }
+    average(&mut f, 1);
+    let folding = average(&mut f, 30);
+    println!("fireworks, 208 cards folding: average frame {folding:?}");
+    assert!(folding.as_secs_f32() < 0.1, "{folding:?}");
     // run into the finale
     let finale = f
         .rockets()
@@ -308,27 +335,14 @@ fn frame_cost_in_a_four_deck_finale() {
         .filter(|r| r.slot.sequence == Sequence::Finale)
         .map(|r| r.slot.burst_time)
         .fold(f32::MAX, f32::min);
-    for _ in 0..((finale + 1.5) / FIXED_DT) as usize {
+    while f.time() < finale + 1.5 {
         f.step(FIXED_DT);
     }
     let mut total = std::time::Duration::ZERO;
     let mut most = 0;
     let frames = 90;
     for _ in 0..frames {
-        let t = Instant::now();
-        f.step(FIXED_DT);
-        f.step(FIXED_DT);
-        frame(&ctx, || {
-            let painter = Painter::new(ctx.clone(), layer, Rect::EVERYTHING);
-            let env = PaintEnv {
-                ctx: &ctx,
-                cp: &cp,
-                origin: Pos2::ZERO,
-                ppp: 1.0,
-            };
-            f.paint(&painter, &env);
-        });
-        total += t.elapsed();
+        total += average(&mut f, 1);
         most = most.max(f.spark_count());
     }
     let avg = total / frames;

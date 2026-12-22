@@ -1,7 +1,7 @@
 //! Fireworks: the board darkens like a night sky and the cards are fired as shells. While night
-//! falls, all cards go from their piles to launch spots along the bottom of the board and wait
-//! there. From then on cards only go up: each climbs slowly with sparks pouring from its bottom
-//! edge like a rocket's tail, and bursts into the shape of its suit: outlined, filled, in nested rings, as streaking chrysanthemum stars, drooping willow, crackle or crossette, in
+//! falls, all cards go from their piles to launch spots along the bottom of the board, fold into
+//! paper rockets as they arrive, and wait there. From then on they only go up: each climbs slowly
+//! with sparks pouring from its tail, and bursts into the shape of its suit: outlined, filled, in nested rings, as streaking chrysanthemum stars, drooping willow, crackle or crossette, in
 //! one colour, alternating colours, a colour change or a rainbow. The card itself breaks into
 //! tumbling pieces.
 //!
@@ -21,6 +21,7 @@ use egui::{
 };
 
 use super::atlas::Atlas;
+use super::paper::{self, Facet};
 use super::{AnimState, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
 use crate::theme::Suit;
 
@@ -29,8 +30,9 @@ pub const INFO: WinAnimInfo = WinAnimInfo {
     name_key: "app-win-fireworks",
     name: "Fireworks",
     description_key: "app-win-fireworks-desc",
-    description: "the board turns to night and the cards are fired into the sky, bursting into \
-                  their suits in every colour, faster and faster up to a grand finale",
+    description: "the board turns to night, the cards fold into paper rockets and are fired into \
+                  the sky, bursting into their suits in every colour, faster and faster up to a \
+                  grand finale",
     make,
 };
 
@@ -42,8 +44,11 @@ fn make() -> Box<dyn WinAnimation> {
 pub const DROP: f32 = 0.8;
 /// Seconds between the first and the last card leaving the piles.
 const DROP_SPREAD: f32 = 0.6;
-/// When the first shell is fired: all cards are down and it is night.
-pub const GATHER: f32 = DROP + DROP_SPREAD + 0.2;
+/// A card starts to fold this long after it left its pile, and takes this long.
+const FOLD_AT: f32 = 0.5;
+pub const FOLD: f32 = 0.9;
+/// When the first shell is fired: all cards are down and folded, and it is night.
+pub const GATHER: f32 = FOLD_AT + FOLD + DROP_SPREAD + 0.2;
 /// Brightness of the cards waiting at the bottom in the dark.
 const WAIT_SHADE: f32 = 0.5;
 /// Seconds before its launch in which a card lights up.
@@ -180,11 +185,22 @@ pub struct Rocket {
     pub suit: Suit,
     from: [f32; 2],
     climb_ctrl: [f32; 2],
-    spin: f32,
     trail_due: f32,
 }
 
 impl Rocket {
+    /// How far the card is folded, 0 to 1.
+    pub fn folded(&self, time: f32) -> f32 {
+        ((time - self.leaves - FOLD_AT) / FOLD).clamp(0.0, 1.0)
+    }
+
+    /// The way it points `x` (0 to 1) along its climb: up is 0, growing clockwise.
+    fn pointing(&self, x: f32) -> f32 {
+        let (a, c, b) = (self.slot.pad, self.climb_ctrl, self.slot.at);
+        let d = [0, 1].map(|k| (c[k] - a[k]) * (1.0 - x) + (b[k] - c[k]) * x);
+        d[0].atan2(-d[1])
+    }
+
     /// Brightness of the card before it is fired.
     fn wait_shade(&self, time: f32) -> f32 {
         let dim = smooth((time - self.leaves) / DROP);
@@ -1147,7 +1163,6 @@ impl WinAnimation for Fireworks {
                     suit: c.face.suit,
                     from,
                     climb_ctrl,
-                    spin: rng.range(-0.6, 0.6),
                     trail_due: 0.0,
                 }
             })
@@ -1190,6 +1205,9 @@ impl WinAnimation for Fireworks {
                 let ctrl = [r.slot.pad[0], r.from[1].min(r.slot.pad[1])];
                 r.pos = bezier(r.from, ctrl, r.slot.pad, x);
                 r.scale = 1.0 + (PAD_SCALE - 1.0) * x;
+                // takes aim as it lights up
+                r.angle =
+                    r.pointing(0.0) * smooth((self.time - r.slot.launch + LIGHT_UP) / LIGHT_UP);
                 continue;
             }
             let climb = r.slot.burst_time - r.slot.launch;
@@ -1200,13 +1218,13 @@ impl WinAnimation for Fireworks {
             let prev = r.pos;
             r.pos = bezier(r.slot.pad, r.climb_ctrl, r.slot.at, s);
             r.scale = PAD_SCALE + (TOP_SCALE - PAD_SCALE) * s;
-            r.angle = r.spin * (x * PI).sin();
+            r.angle = r.pointing(s);
             if self.time >= r.slot.burst_time {
                 r.stage = Stage::Burst;
                 to_burst.push(i);
                 continue;
             }
-            // sparks pour from the bottom edge of the climbing card, like a rocket's tail
+            // sparks pour from the tail of the climbing rocket
             r.trail_due += TRAIL_RATE * dt;
             let vel = [(r.pos[0] - prev[0]) / dt, (r.pos[1] - prev[1]) / dt];
             let (sa, ca) = r.angle.sin_cos();
@@ -1226,8 +1244,8 @@ impl WinAnimation for Fireworks {
             let mut new = Vec::with_capacity(shed.len());
             for (pos, vel, down, hw, hh) in shed {
                 let across = [down[1], -down[0]];
-                // from the middle of the bottom edge, in a narrow cone
-                let x = rng.range(-0.35, 0.35) * hw;
+                // from the bottom of the body, in a narrow cone
+                let x = rng.range(-0.25, 0.25) * hw;
                 let out = rng.range(0.25, 0.5) * short;
                 let fan = rng.range(-0.12, 0.12) * short;
                 new.push(Spark {
@@ -1447,6 +1465,10 @@ impl WinAnimation for Fireworks {
             );
         }
         // the next card to go lies on top
+        let aspect = card[0] / card[1];
+        let tris = paper::triangles(&paper::Rocket { f: 0.0, aspect });
+        let facets = |f: f32| paper::facets(&paper::Rocket { f, aspect }, &tris, card);
+        let ready = facets(1.0);
         for r in self.rockets.iter().rev() {
             let size = [card[0] * r.scale, card[1] * r.scale];
             let (mesh, shade) = match r.stage {
@@ -1454,7 +1476,37 @@ impl WinAnimation for Fireworks {
                 Stage::Climbing => (&mut paper, 1.0),
                 _ => continue,
             };
-            quad(mesh, r.pos, size, r.angle, atlas.cards[r.card], 1.0, shade);
+            let f = r.folded(self.time);
+            if f <= 0.0 {
+                quad(mesh, r.pos, size, r.angle, atlas.cards[r.card], 1.0, shade);
+                continue;
+            }
+            let folding: Vec<Facet>;
+            let shape = if f < 1.0 {
+                folding = facets(f);
+                &folding
+            } else {
+                &ready
+            };
+            let (sa, ca) = r.angle.sin_cos();
+            for t in shape {
+                let uv = if t.face {
+                    atlas.cards[r.card]
+                } else {
+                    atlas.back
+                };
+                let color = Color32::from_gray((255.0 * shade * t.shade) as u8);
+                let base = mesh.vertices.len() as u32;
+                for (p, [u, v]) in t.at.iter().zip(t.uv) {
+                    let [x, y] = p.map(|c| c * r.scale);
+                    mesh.vertices.push(Vertex {
+                        pos: to_pt([r.pos[0] + x * ca - y * sa, r.pos[1] + x * sa + y * ca]),
+                        uv: pos2(uv.min.x + u * uv.width(), uv.min.y + v * uv.height()),
+                        color,
+                    });
+                }
+                mesh.add_triangle(base, base + 1, base + 2);
+            }
         }
         // the sparks shine in front of the waiting cards
         painter.set(waiting_slot, Shape::mesh(waiting));
