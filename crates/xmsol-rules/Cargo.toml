@@ -7,7 +7,7 @@ authors.workspace = true
 
 [dependencies]
 thiserror = "2.0.21"
-xmsol-core = { version = "1.0.4", path = "../xmsol-core" }
+xmsol-core = { version = "1.0.5", path = "../xmsol-core" }
 
 [dev-dependencies]
 proptest = "1.12.0"
