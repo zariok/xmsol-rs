@@ -63,6 +63,45 @@ impl Harness {
         out.textures_delta.clear();
     }
 
+    /// The texts on the screen and where they are.
+    fn texts(&mut self) -> Vec<(String, Rect)> {
+        fn collect(s: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+            match s {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| collect(s, out)),
+                egui::Shape::Text(t) => {
+                    out.push((t.galley.text().to_owned(), t.visual_bounding_rect()));
+                }
+                _ => {}
+            }
+        }
+        self.time += 0.016;
+        let input = RawInput {
+            screen_rect: Some(SCREEN),
+            time: Some(self.time),
+            ..Default::default()
+        };
+        let app = &mut self.app;
+        let mut found = vec![];
+        let mut out = self.ctx.run_ui(input, |ui| app.update(ui));
+        out.textures_delta.clear();
+        out.shapes
+            .iter()
+            .for_each(|s| collect(&s.shape, &mut found));
+        found
+    }
+
+    /// Where a text is; `None` if it is not on the screen.
+    fn text(&mut self, text: &str) -> Option<Rect> {
+        self.texts().into_iter().find(|t| t.0 == text).map(|t| t.1)
+    }
+
+    fn click(&mut self, p: Pos2) {
+        self.mv(p);
+        self.button(p, PointerButton::Primary, true);
+        self.button(p, PointerButton::Primary, false);
+        self.frame(vec![]);
+    }
+
     fn settle(&mut self) {
         for _ in 0..100 {
             if !self.app.animating() {
@@ -304,10 +343,15 @@ fn the_game_list_opens_when_there_is_nothing_to_resume() {
 }
 
 fn aces_app(win_animation: &str) -> Harness {
+    aces_app_with(win_animation, "en", Cli::default())
+}
+
+fn aces_app_with(win_animation: &str, language: &str, cli: Cli) -> Harness {
     let xml = r#"<xmsol><game name="Aces" rank="a"><foundation repeat="4"/><tableau repeat="4" count="1"/></game></xmsol>"#;
     let games = xmsol_rules::parse_str(xml, "test.xml").unwrap();
     let settings = Settings {
         win_animation: win_animation.into(),
+        language: language.into(),
         ..Settings::default()
     };
     let session = Session::new(
@@ -319,7 +363,7 @@ fn aces_app(win_animation: &str) -> Harness {
         false,
     );
     let ctx = egui::Context::default();
-    let mut app = XmsolApp::with_context(&ctx, session, Cli::default());
+    let mut app = XmsolApp::with_context(&ctx, session, cli);
     app.play_game("Aces", Some(3));
     let mut h = Harness {
         ctx,
@@ -723,4 +767,159 @@ fn a_click_during_a_pulsing_autoplay_chain_waits_for_it() {
     h.frame(vec![]);
     h.settle();
     assert_eq!(h.app.session().board.cell(stock).len(), left - 1);
+}
+
+/// A won game with its show skipped: the congratulations are on the screen.
+fn congratulated(language: &str) -> Harness {
+    let mut h = aces_app_with("cascade", language, Cli::default());
+    let ctx = h.ctx.clone();
+    h.app.command(&ctx, Command::FastForward);
+    while !h.app.win_animation_active() {
+        h.wait(1);
+    }
+    h.skip_show();
+    h.wait(5);
+    assert!(h.app.win_prompt_open());
+    h
+}
+
+#[test]
+fn the_congratulations_have_two_wide_buttons_and_a_close_box() {
+    let mut h = congratulated("en");
+    let title = h.text("Congratulations!").expect("title");
+    let new = h.text("Start a new game").expect("new game");
+    let again = h.text("Watch celebration again").expect("watch again");
+    let mid = SCREEN.center().x;
+    for r in [new, again] {
+        assert!((r.center().x - mid).abs() < 2.0, "{r:?} is not centred");
+    }
+    h.wait(60);
+    assert_eq!(h.text("Start a new game"), Some(new), "it keeps its size");
+    assert!(title.bottom() < new.top() && new.bottom() < again.top());
+    // only a demo offers the other animations
+    for gone in ["Play another", "Select game", "Close"] {
+        assert!(h.text(gone).is_none(), "{gone}");
+    }
+    // the buttons are wide: far left of the text is still on them
+    h.click(again.center() - vec2(120.0, 0.0));
+    assert!(h.app.win_animation_active() && !h.app.win_prompt_open());
+    h.wait(30);
+    h.skip_show();
+    h.wait(5);
+    assert!(h.app.win_prompt_open());
+    // the box at the upper right closes it and leaves the game as it is
+    h.click(Pos2::new(mid + 152.0, title.center().y));
+    assert!(!h.app.win_prompt_open());
+    assert!(h.app.session().board.is_finished());
+
+    let mut h = congratulated("en");
+    h.click(new.center() + vec2(120.0, 0.0));
+    assert!(!h.app.win_prompt_open());
+    assert!(!h.app.session().board.is_finished());
+}
+
+#[test]
+fn a_demo_offers_the_other_animations() {
+    let cli = Cli {
+        win_demo: Some("cascade".into()),
+        ..Cli::default()
+    };
+    let mut h = aces_app_with("random", "en", cli);
+    for _ in 0..100 {
+        h.wait(1);
+        if h.app.win_animation_active() {
+            break;
+        }
+    }
+    // also after another round
+    for _ in 0..2 {
+        h.wait(30);
+        h.tap(egui::Key::Escape);
+        h.wait(5);
+        assert!(h.app.win_prompt_open());
+        assert!(h.text("Play another").is_some());
+        let ctx = h.ctx.clone();
+        h.app.replay_win(&ctx, "leaves");
+    }
+}
+
+#[test]
+fn the_congratulations_fit_in_every_language() {
+    for (code, new, again) in [
+        (
+            "be",
+            "Пачаць новую гульню",
+            "Паглядзець святкаванне яшчэ раз",
+        ),
+        (
+            "ca",
+            "Comença una partida nova",
+            "Torna a veure la celebració",
+        ),
+        ("cs", "Začít novou hru", "Přehrát oslavu znovu"),
+        ("de", "Neues Spiel starten", "Feier noch einmal ansehen"),
+        (
+            "es",
+            "Empezar una partida nueva",
+            "Ver la celebración otra vez",
+        ),
+        (
+            "fr",
+            "Commencer une nouvelle partie",
+            "Revoir la célébration",
+        ),
+        ("it", "Inizia una nuova partita", "Rivedi la celebrazione"),
+        (
+            "pl",
+            "Rozpocznij nową grę",
+            "Obejrzyj świętowanie jeszcze raz",
+        ),
+        ("ru", "Начать новую игру", "Посмотреть праздник ещё раз"),
+        ("sr-Latn", "Započni novu igru", "Pogledaj proslavu ponovo"),
+        ("sv", "Starta ett nytt spel", "Titta på firandet igen"),
+    ] {
+        let mut h = congratulated(code);
+        for text in [new, again] {
+            let r = h.text(text).unwrap_or_else(|| panic!("{code}: no {text}"));
+            assert!(
+                r.width() < 240.0 && r.height() < 24.0,
+                "{code}: {text}: {r:?}"
+            );
+        }
+        assert!(h.text("Congratulations!").is_none(), "{code}");
+    }
+}
+
+/// Every text the port added is in the catalogues, where it is translated.
+#[test]
+fn every_added_text_is_in_the_catalogues() {
+    fn sources(dir: &std::path::Path, out: &mut String) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                sources(&p, out);
+            } else {
+                *out += &std::fs::read_to_string(p).unwrap_or_default();
+            }
+        }
+    }
+    let mut src = String::new();
+    sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut src,
+    );
+    let en = include_str!("../../../assets/i18n/en/app.ftl");
+    let mut count = 0;
+    for part in src.split("\"app-").skip(1) {
+        let key = format!("app-{}", part.split('"').next().unwrap());
+        if key.contains(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
+            continue;
+        }
+        count += 1;
+        assert!(
+            en.lines().any(|l| l.starts_with(&format!("{key} = "))),
+            "{key} is missing in app.ftl"
+        );
+    }
+    assert!(count >= 79, "{count}");
 }

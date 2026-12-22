@@ -84,7 +84,10 @@ impl XmsolApp {
                                 keys = true;
                             }
                             if ui
-                                .button(tr.s("app-customize-toolbar", "Customize toolbar..."))
+                                .button(format!(
+                                    "{}...",
+                                    tr.s("app-customize-toolbar", "Customize toolbar")
+                                ))
                                 .clicked()
                             {
                                 toolbar = true;

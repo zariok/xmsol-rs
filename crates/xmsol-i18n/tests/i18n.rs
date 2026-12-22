@@ -58,6 +58,58 @@ fn english_has_every_key() {
     assert!(en.len() >= 230);
 }
 
+/// The strings the port added are there in every language, and really translated.
+#[test]
+fn added_strings_are_translated_everywhere() {
+    let mut l = Localizer::from_dir(&i18n_dir()).unwrap();
+    let en = std::fs::read_to_string(i18n_dir().join("en/app.ftl")).unwrap();
+    let keys: Vec<&str> = en
+        .lines()
+        .filter(|l| l.starts_with("app-"))
+        .filter_map(|l| Some(l.split_once(" = ")?.0))
+        .collect();
+    assert!(keys.len() >= 79);
+    // words that are the same in English
+    let same = [
+        ("ca", "app-opt-colors"),
+        ("cs", "app-license"),
+        ("es", "app-opt-general"),
+        ("fr", "app-date"),
+        ("pl", "app-separator"),
+    ];
+    for loc in locales() {
+        assert!(l.set_language(&loc));
+        for k in &keys {
+            assert!(l.has_own(k), "{loc}: {k} missing");
+            for n in [1, 3, 5, 21] {
+                let args = Args::new().with("n", n);
+                let s = l.tr_args(k, &args);
+                assert!(!s.contains('{'), "{loc}: {k}: {s}");
+                assert_eq!(
+                    s.contains(&n.to_string()),
+                    *k == "app-win-streak",
+                    "{loc}: {s}"
+                );
+                assert_eq!(
+                    s == l.tr_english(k, &args),
+                    loc == "en" || same.contains(&(loc.as_str(), *k)),
+                    "{loc}: {k}: {s}"
+                );
+            }
+        }
+    }
+    // the plural forms are those of the language
+    let mut streak = |loc: &str, n: i32| {
+        l.set_language(loc);
+        l.tr_args("app-win-streak", &Args::new().with("n", n))
+    };
+    assert_eq!(streak("cs", 3), "3 výhry v řadě");
+    assert_eq!(streak("cs", 5), "5 výher v řadě");
+    assert_eq!(streak("ru", 21), "21 победа подряд");
+    assert_eq!(streak("sr-Latn", 3), "3 pobede zaredom");
+    assert_eq!(streak("de", 3), "3 Siege in Folge");
+}
+
 #[test]
 fn placeholder_counts_match_english() {
     // Known inconsistency in the original files: Spanish 753 lacks "%s".
@@ -116,7 +168,7 @@ fn translation_fallback_and_args() {
         p
     };
     let missing: Vec<u32> = (1..1300u32)
-        .filter(|id| en.has(&id_to_key(*id)) && !pl_has(&pl, *id))
+        .filter(|id| en.has(&id_to_key(*id)) && !pl.has_own(&id_to_key(*id)))
         .collect();
     assert!(!missing.is_empty());
     assert_eq!(pl.tr_id(missing[0]), en.tr_id(missing[0]));
@@ -140,13 +192,6 @@ fn translation_fallback_and_args() {
     );
     // tab escapes
     assert!(en.tr_id(538).contains('\t'));
-}
-
-fn pl_has(pl: &Localizer, id: u32) -> bool {
-    // a key is "translated" if the Polish text differs from the key and English fallback is not used
-    let loc = messages(&read("pl"));
-    let _ = pl;
-    loc.contains_key(&id_to_key(id))
 }
 
 #[test]

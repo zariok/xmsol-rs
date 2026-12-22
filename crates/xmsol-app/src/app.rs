@@ -97,6 +97,8 @@ pub struct XmsolApp {
     win_started: f64,
     /// `--win-demo`: animation id and the time to freeze at, until it is set up.
     win_demo: Option<(String, f32)>,
+    /// Started with `--win-demo`: the prompt then offers the other animations as well.
+    pub(crate) is_win_demo: bool,
     demo_frozen: bool,
     /// A live `--win-demo` (no screenshot): its animation id. Clicks do not end it (Esc does)
     /// and a resize restarts it at the new size.
@@ -220,6 +222,7 @@ impl XmsolApp {
             win_bitmaps: CardBitmaps::new(),
             win_last_now: 0.0,
             win_started: 0.0,
+            is_win_demo: cli_win_demo.is_some(),
             win_demo: cli_win_demo,
             demo_frozen: false,
             demo_live: None,

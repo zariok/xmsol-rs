@@ -10,7 +10,7 @@ You can adjust duration of animations (moving a card from one pile to another). 
 - **Longer shows for special wins:** a record, a long streak, a game you seldom win or a win without undo makes the newer shows and the flights last longer.
 - **Flight time:** how many seconds butterflies, cranes and planes fly around before they leave (3 to 60).
 
-After the show, the "You won" prompt says what the win achieved: best time, fewest moves, best score, winning streak. A record is greeted with a burst of gold. **Watch again** and **Play another** show an animation once more.
+After the show, the "You won" prompt says what the win achieved: best time, fewest moves, best score, winning streak. A record is greeted with a burst of gold. **Watch celebration again** plays the show once more.
 
 ### Display
 

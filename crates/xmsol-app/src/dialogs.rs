@@ -3,8 +3,10 @@
 
 use std::path::PathBuf;
 
-use egui::{Context, Ui, Window};
+use egui::containers::menu::MenuButton;
+use egui::{Context, Ui, Window, vec2};
 use xmsol_core::describe;
+use xmsol_i18n::Args;
 use xmsol_i18n::help::{self, HelpPage};
 use xmsol_store::{STREAK_MIN, WinReport};
 
@@ -104,10 +106,6 @@ pub fn rules_text(def: &xmsol_core::rules::GameDef, tr: &Tr) -> String {
     describe::generate_rules(def, &|id, default| tr.id_or(id, default))
         .replace("\r\n", "\n")
         .replace('\u{3031}', "10")
-}
-
-fn clean_label(s: &str) -> String {
-    s.replace('&', "").trim_end_matches('.').trim().to_owned()
 }
 
 fn strip_dots(s: String) -> String {
@@ -475,16 +473,21 @@ impl XmsolApp {
         let mut play = None;
         let last = self.last_show();
         let can_replay = self.can_replay();
-        let mut close = false;
+        let mut open = true;
         let mut new_game = false;
-        let mut select = false;
+        let demo = self.is_win_demo;
         let tr = &self.tr;
         let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         Window::new(tr.s("app-congrats", "Congratulations!"))
+            .open(&mut open)
             .collapsible(false)
             .resizable(false)
+            .default_width(WIN_WIDTH)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
+                // the window is a little wider than asked for: fill it, so the middle is the middle
+                let width = ui.available_width();
+                ui.set_width(width);
                 ui.vertical_centered(|ui| {
                     ui.heading(tr.s("app-you-won", "You won!"));
                     ui.label(format!("{}: {}", tr.id(681), score));
@@ -505,22 +508,10 @@ impl XmsolApp {
                     ui.label(tr.s("app-deal-again", "Deal again?"));
                 });
                 ui.add_space(4.0);
-                let (deal, other) = (clean_label(&tr.id(202)), clean_label(&tr.id(203)));
-                ui.horizontal(|ui| {
-                    // the two in the middle of the row
-                    let space = ui.spacing();
-                    let (pad, gap) = (space.button_padding.x, space.item_spacing.x);
-                    let font = egui::TextStyle::Button.resolve(ui.style());
-                    let wide = |text: &str| {
-                        let color = egui::Color32::WHITE;
-                        let text = ui
-                            .painter()
-                            .layout_no_wrap(text.into(), font.clone(), color);
-                        text.size().x + 2.0 * pad
-                    };
-                    let row = wide(&deal) + gap + wide(&other);
-                    ui.add_space(((ui.available_width() - row) / 2.0).max(0.0));
-                    let b = ui.button(deal);
+                ui.vertical_centered(|ui| {
+                    let size = vec2(0.8 * width, ui.spacing().interact_size.y * 1.4);
+                    let wide = |text: String| egui::Button::new(text).min_size(size);
+                    let b = ui.add(wide(tr.s("app-win-new-game", "Start a new game")));
                     // Tab may move on to the other buttons
                     if ui.memory(|m| m.focused().is_none()) {
                         b.request_focus();
@@ -528,19 +519,19 @@ impl XmsolApp {
                     if b.clicked() || (enter && b.has_focus()) {
                         new_game = true;
                     }
-                    if ui.button(other).clicked() {
-                        select = true;
+                    if !can_replay {
+                        return;
                     }
-                });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if can_replay {
-                        if let Some(a) = last
-                            && ui.button(tr.s("app-win-again", "Watch again")).clicked()
-                        {
+                    if let Some(a) = last {
+                        let text = tr.s("app-win-watch-again", "Watch celebration again");
+                        if ui.add(wide(text)).clicked() {
                             play = Some(a.id);
                         }
-                        ui.menu_button(tr.s("app-win-another", "Play another"), |ui| {
+                    }
+                    // a demo is there to look at the animations
+                    if demo {
+                        let button = wide(tr.s("app-win-another", "Play another"));
+                        MenuButton::from_button(button).ui(ui, |ui| {
                             for a in WIN_ANIMATIONS {
                                 if ui.button(tr.s(a.name_key, a.name)).clicked() {
                                     play = Some(a.id);
@@ -549,22 +540,15 @@ impl XmsolApp {
                             }
                         });
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(tr.s("app-close", "Close")).clicked() {
-                            close = true;
-                        }
-                    });
                 });
+                ui.add_space(6.0);
             });
         if let Some(id) = play {
             self.replay_win(ctx, id);
         } else if new_game {
             self.dialogs.win = None;
             self.run(ctx, crate::commands::Command::NewGame);
-        } else if select {
-            self.dialogs.win = None;
-            self.open_select_game();
-        } else if close {
+        } else if !open {
             self.dialogs.win = None;
         }
     }
@@ -593,6 +577,9 @@ impl XmsolApp {
     }
 }
 
+/// Width of the win prompt, in points.
+const WIN_WIDTH: f32 = 340.0;
+
 /// The lines of the win prompt that say what the win achieved.
 pub fn achievements(tr: &Tr, r: &WinReport) -> Vec<String> {
     let mut out = Vec::new();
@@ -613,13 +600,13 @@ pub fn achievements(tr: &Tr, r: &WinReport) -> Vec<String> {
         out.push(format!("{s} ({was} {p})"));
     }
     if r.streak >= STREAK_MIN {
-        let s = tr.s("app-win-streak", "wins in a row");
+        let s = tr.args("app-win-streak", &Args::new().with("n", r.streak));
         let best = if r.best_streak {
             tr.s("app-win-streak-best", ", your longest streak")
         } else {
             String::new()
         };
-        out.push(format!("{} {s}{best}", r.streak));
+        out.push(format!("{s}{best}"));
     }
     if r.no_undo {
         out.push(tr.s("app-win-no-undo", "Won without undo"));
