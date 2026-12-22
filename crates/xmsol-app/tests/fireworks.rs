@@ -7,8 +7,8 @@ use egui::{Color32, ColorImage, Context, Id, LayerId, Order, Painter, Pos2, RawI
 use xmsol_app::theme::{CardFace, CardPainter, Suit, ThemeLibrary, ThemeSelection};
 use xmsol_app::win_anim::card_bitmap::CardBitmap;
 use xmsol_app::win_anim::fireworks::{
-    CLIMB, Colors, DAWN, DROP, Fireworks, GATHER, PAUSE, Sequence, Stage, Style, in_suit, schedule,
-    suit_outline,
+    CLIMB, Colors, DAWN, DROP, Fireworks, GATHER, PAD_SCALE, PAUSE, Sequence, Stage, Style,
+    TOP_SCALE, in_suit, schedule, suit_outline,
 };
 use xmsol_app::win_anim::{
     AnimState, FIXED_DT, LaunchCard, PaintEnv, Rng, WinAnimation, WinOptions, WinSetup, choose,
@@ -181,6 +181,24 @@ fn all_cards_go_down_first_then_only_climb_and_burst() {
     }
     assert!(f.rockets().iter().all(|r| r.stage == Stage::Burst));
     assert!(peak > 1000, "{peak}");
+}
+
+/// The rockets fly off into the background: smaller and smaller until they burst far away.
+#[test]
+fn rockets_get_smaller_all_the_way_to_their_burst() {
+    let mut f = started(52, 3);
+    let mut last = [PAD_SCALE; 52];
+    while f.step(FIXED_DT) == AnimState::Running {
+        for (r, last) in f.rockets().iter().zip(&mut last) {
+            if r.stage == Stage::Climbing {
+                assert!(r.scale < *last, "{}: {} then {last}", r.card, r.scale);
+                *last = r.scale;
+            }
+        }
+    }
+    for l in last {
+        assert!(l < TOP_SCALE * 1.02, "{l}");
+    }
 }
 
 #[test]
