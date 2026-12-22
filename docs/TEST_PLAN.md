@@ -65,6 +65,7 @@ files, the rules modding guide is complete.
 | `session` | Settings and preferences round-trip; a corrupt settings file falls back to defaults; an unfinished game is saved and restored, a finished or untouched one is not; starting a new game logs the abandoned one; a win is recorded and the saved copy dropped; switching player keeps each profile's game; legacy `.xol` import; random/default game; user rules are added and bad ones reported; light/dark preference migration; toolbar layout persistence; reload/last game use the current seed. |
 | `themes` | Every bundled `theme.toml` validates; classic sheets slice like the C++ code; selection overrides (faces/back/cell/table from different themes); user theme folders are scanned; invalid manifests give readable errors; visuals follow theme and preference; **every theme paints headless** without error. |
 | `ui_input` | The real egui app driven with synthetic pointer input: drag and drop moves cards like the engine, wrong drops change nothing, stock click and double click deal as specified, right click move, animation catches up with the engine events, undo/redo commands, the game list opens when there is nothing to resume. |
+| `shows` | The six 3D win animations: each ends by itself with 1 to 208 cards on small, large and narrow boards, the same seed gives the same show, every position is finite, special wins run longer, the domino shape stays on the board, frame cost with four decks. |
 
 ### What the automatic suites do not cover
 

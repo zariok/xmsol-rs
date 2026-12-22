@@ -7,8 +7,8 @@ use egui::{Color32, ColorImage, Context, Id, LayerId, Order, Painter, Pos2, RawI
 use xmsol_app::theme::{CardFace, CardPainter, Suit, ThemeLibrary, ThemeSelection};
 use xmsol_app::win_anim::card_bitmap::CardBitmap;
 use xmsol_app::win_anim::fireworks::{
-    CLIMB, Colors, DAWN, DROP, Fireworks, PAUSE, Sequence, Stage, Style, in_suit, schedule,
-    suit_outline,
+    CLIMB, Colors, DAWN, DROP, Fireworks, GATHER, PAD_SCALE, PAUSE, Sequence, Stage, Style,
+    TOP_SCALE, in_suit, schedule, suit_outline,
 };
 use xmsol_app::win_anim::{
     AnimState, FIXED_DT, LaunchCard, PaintEnv, Rng, WinAnimation, WinOptions, WinSetup, choose,
@@ -48,6 +48,7 @@ fn setup(n: usize, canvas: [usize; 2], card: [u32; 2], seed: u32, flight: f32) -
         ),
         options: WinOptions {
             flight_seconds: flight,
+            ..WinOptions::default()
         },
     }
 }
@@ -79,10 +80,10 @@ fn the_show_starts_slowly_and_ends_in_a_grand_finale() {
         let mut rng = Rng::new(seed);
         let s = schedule(n, canvas, &mut rng);
         assert_eq!(s.len(), n);
-        assert_eq!(s[0].launch, 0.0);
+        assert!((s[0].launch - GATHER).abs() < 1e-4);
         assert!(s.windows(2).all(|w| w[0].launch <= w[1].launch), "{n}");
         for x in &s {
-            let climb = x.burst_time - x.launch - DROP;
+            let climb = x.burst_time - x.launch;
             assert!(
                 climb >= CLIMB.0 - 1e-3 && climb <= CLIMB.1 + 1e-3,
                 "{n}: {climb}"
@@ -140,7 +141,7 @@ fn same_seed_same_show() {
 }
 
 #[test]
-fn cards_drop_to_the_bottom_then_climb_and_burst() {
+fn all_cards_go_down_first_then_only_climb_and_burst() {
     let (w, h) = (1280.0_f32, 720.0_f32);
     let mut f = started(52, 9);
     let mut peak = 0;
@@ -148,13 +149,21 @@ fn cards_drop_to_the_bottom_then_climb_and_burst() {
     while f.step(FIXED_DT) == AnimState::Running {
         let t = f.time();
         for r in f.rockets() {
-            let age = t - r.slot.launch;
+            let age = t - r.leaves;
+            // nothing comes down once the show has begun
+            if t >= GATHER {
+                assert!(!matches!(r.stage, Stage::Waiting | Stage::Dropping));
+            } else {
+                assert!(!matches!(r.stage, Stage::Climbing | Stage::Burst));
+            }
             match r.stage {
                 Stage::Waiting => assert!(age < 0.0),
                 Stage::Dropping => assert!((0.0..DROP + 1e-4).contains(&age)),
+                Stage::Ready => assert!(age >= DROP - 1e-4 && r.pos == r.slot.pad),
                 Stage::Climbing => {
+                    assert_eq!(r.folded(t), 1.0, "card {} is not folded yet", r.card);
                     assert!(
-                        age >= DROP - 1e-4 && t < r.slot.burst_time + 1e-4,
+                        t >= r.slot.launch - 1e-4 && t < r.slot.burst_time + 1e-4,
                         "card {}",
                         r.card
                     );
@@ -172,6 +181,24 @@ fn cards_drop_to_the_bottom_then_climb_and_burst() {
     }
     assert!(f.rockets().iter().all(|r| r.stage == Stage::Burst));
     assert!(peak > 1000, "{peak}");
+}
+
+/// The rockets fly off into the background: smaller and smaller until they burst far away.
+#[test]
+fn rockets_get_smaller_all_the_way_to_their_burst() {
+    let mut f = started(52, 3);
+    let mut last = [PAD_SCALE; 52];
+    while f.step(FIXED_DT) == AnimState::Running {
+        for (r, last) in f.rockets().iter().zip(&mut last) {
+            if r.stage == Stage::Climbing {
+                assert!(r.scale < *last, "{}: {} then {last}", r.card, r.scale);
+                *last = r.scale;
+            }
+        }
+    }
+    for l in last {
+        assert!(l < TOP_SCALE * 1.02, "{l}");
+    }
 }
 
 #[test]
@@ -293,6 +320,32 @@ fn frame_cost_in_a_four_deck_finale() {
     let mut f = Fireworks::default();
     f.start(setup(208, [1920, 1000], [110, 150], 2, 12.0));
     let layer = LayerId::new(Order::Foreground, Id::unique("fireworks-test"));
+    let average = |f: &mut Fireworks, frames: u32| {
+        let t = Instant::now();
+        for _ in 0..frames {
+            f.step(FIXED_DT);
+            f.step(FIXED_DT);
+            frame(&ctx, || {
+                let painter = Painter::new(ctx.clone(), layer, Rect::EVERYTHING);
+                let env = PaintEnv {
+                    ctx: &ctx,
+                    cp: &cp,
+                    origin: Pos2::ZERO,
+                    ppp: 1.0,
+                };
+                f.paint(&painter, &env);
+            });
+        }
+        t.elapsed() / frames
+    };
+    // while all cards fold
+    for _ in 0..(0.8 / FIXED_DT) as usize {
+        f.step(FIXED_DT);
+    }
+    average(&mut f, 1);
+    let folding = average(&mut f, 30);
+    println!("fireworks, 208 cards folding: average frame {folding:?}");
+    assert!(folding.as_secs_f32() < 0.1, "{folding:?}");
     // run into the finale
     let finale = f
         .rockets()
@@ -300,27 +353,14 @@ fn frame_cost_in_a_four_deck_finale() {
         .filter(|r| r.slot.sequence == Sequence::Finale)
         .map(|r| r.slot.burst_time)
         .fold(f32::MAX, f32::min);
-    for _ in 0..((finale + 1.5) / FIXED_DT) as usize {
+    while f.time() < finale + 1.5 {
         f.step(FIXED_DT);
     }
     let mut total = std::time::Duration::ZERO;
     let mut most = 0;
     let frames = 90;
     for _ in 0..frames {
-        let t = Instant::now();
-        f.step(FIXED_DT);
-        f.step(FIXED_DT);
-        frame(&ctx, || {
-            let painter = Painter::new(ctx.clone(), layer, Rect::EVERYTHING);
-            let env = PaintEnv {
-                ctx: &ctx,
-                cp: &cp,
-                origin: Pos2::ZERO,
-                ppp: 1.0,
-            };
-            f.paint(&painter, &env);
-        });
-        total += t.elapsed();
+        total += average(&mut f, 1);
         most = most.max(f.spark_count());
     }
     let avg = total / frames;

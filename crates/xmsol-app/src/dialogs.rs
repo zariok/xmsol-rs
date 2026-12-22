@@ -3,17 +3,23 @@
 
 use std::path::PathBuf;
 
-use egui::{Context, Ui, Window};
+use egui::containers::menu::MenuButton;
+use egui::{Context, Ui, Window, vec2};
 use xmsol_core::describe;
+use xmsol_i18n::Args;
 use xmsol_i18n::help::{self, HelpPage};
+use xmsol_store::{STREAK_MIN, WinReport};
 
 use crate::app::XmsolApp;
 use crate::strings::Tr;
+use crate::win_anim::WIN_ANIMATIONS;
 
 pub struct WinInfo {
     pub score: i32,
     pub time: i32,
     pub moves: i32,
+    /// What the win achieved (not for demos).
+    pub report: Option<WinReport>,
 }
 
 pub struct NumberState {
@@ -100,10 +106,6 @@ pub fn rules_text(def: &xmsol_core::rules::GameDef, tr: &Tr) -> String {
     describe::generate_rules(def, &|id, default| tr.id_or(id, default))
         .replace("\r\n", "\n")
         .replace('\u{3031}', "10")
-}
-
-fn clean_label(s: &str) -> String {
-    s.replace('&', "").trim_end_matches('.').trim().to_owned()
 }
 
 fn strip_dots(s: String) -> String {
@@ -464,45 +466,89 @@ impl XmsolApp {
     fn dlg_win(&mut self, ctx: &Context) {
         let Some(w) = &self.dialogs.win else { return };
         let (score, time, moves) = (w.score, w.time, w.moves);
-        let mut close = false;
+        let lines = w
+            .report
+            .as_ref()
+            .map_or_else(Vec::new, |r| achievements(&self.tr, r));
+        let mut play = None;
+        let last = self.last_show();
+        let can_replay = self.can_replay();
+        let mut open = true;
         let mut new_game = false;
-        let mut select = false;
+        let demo = self.is_win_demo;
         let tr = &self.tr;
-        let enter = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         Window::new(tr.s("app-congrats", "Congratulations!"))
+            .open(&mut open)
             .collapsible(false)
             .resizable(false)
+            .default_width(WIN_WIDTH)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
+                // the window is a little wider than asked for: fill it, so the middle is the middle
+                let width = ui.available_width();
+                ui.set_width(width);
                 ui.vertical_centered(|ui| {
                     ui.heading(tr.s("app-you-won", "You won!"));
                     ui.label(format!("{}: {}", tr.id(681), score));
                     ui.label(format!("{} {}:{:02}", tr.id(680), time / 60, time % 60));
                     ui.label(format!("{}: {}", tr.id(683), moves));
+                    if !lines.is_empty() {
+                        ui.add_space(6.0);
+                        let gold = if ui.visuals().dark_mode {
+                            egui::Color32::from_rgb(255, 205, 95)
+                        } else {
+                            egui::Color32::from_rgb(150, 95, 0)
+                        };
+                        for l in &lines {
+                            ui.label(egui::RichText::new(format!("★ {l}")).color(gold).strong());
+                        }
+                    }
                     ui.add_space(4.0);
                     ui.label(tr.s("app-deal-again", "Deal again?"));
                 });
-                ui.horizontal(|ui| {
-                    let b = ui.button(clean_label(&tr.id(202)));
-                    b.request_focus();
-                    if b.clicked() || enter {
+                ui.add_space(4.0);
+                ui.vertical_centered(|ui| {
+                    let size = vec2(0.8 * width, ui.spacing().interact_size.y * 1.4);
+                    let wide = |text: String| egui::Button::new(text).min_size(size);
+                    let b = ui.add(wide(tr.s("app-win-new-game", "Start a new game")));
+                    // Tab may move on to the other buttons
+                    if ui.memory(|m| m.focused().is_none()) {
+                        b.request_focus();
+                    }
+                    if b.clicked() || (enter && b.has_focus()) {
                         new_game = true;
                     }
-                    if ui.button(clean_label(&tr.id(203))).clicked() {
-                        select = true;
+                    if !can_replay {
+                        return;
                     }
-                    if ui.button(tr.s("app-close", "Close")).clicked() {
-                        close = true;
+                    if let Some(a) = last {
+                        let text = tr.s("app-win-watch-again", "Watch celebration again");
+                        if ui.add(wide(text)).clicked() {
+                            play = Some(a.id);
+                        }
+                    }
+                    // a demo is there to look at the animations
+                    if demo {
+                        let button = wide(tr.s("app-win-another", "Play another"));
+                        MenuButton::from_button(button).ui(ui, |ui| {
+                            for a in WIN_ANIMATIONS {
+                                if ui.button(tr.s(a.name_key, a.name)).clicked() {
+                                    play = Some(a.id);
+                                    ui.close();
+                                }
+                            }
+                        });
                     }
                 });
+                ui.add_space(6.0);
             });
-        if new_game {
+        if let Some(id) = play {
+            self.replay_win(ctx, id);
+        } else if new_game {
             self.dialogs.win = None;
             self.run(ctx, crate::commands::Command::NewGame);
-        } else if select {
-            self.dialogs.win = None;
-            self.open_select_game();
-        } else if close {
+        } else if !open {
             self.dialogs.win = None;
         }
     }
@@ -529,6 +575,43 @@ impl XmsolApp {
             self.session.warnings.clear();
         }
     }
+}
+
+/// Width of the win prompt, in points.
+const WIN_WIDTH: f32 = 340.0;
+
+/// The lines of the win prompt that say what the win achieved.
+pub fn achievements(tr: &Tr, r: &WinReport) -> Vec<String> {
+    let mut out = Vec::new();
+    let was = tr.s("app-win-was", "was");
+    if r.first {
+        out.push(tr.s("app-win-first", "First win of this game"));
+    }
+    if let Some(t) = r.best_time {
+        let s = tr.s("app-win-best-time", "New best time");
+        out.push(format!("{s} ({was} {}:{:02})", t / 60, t % 60));
+    }
+    if let Some(m) = r.best_moves {
+        let s = tr.s("app-win-best-moves", "Fewest moves so far");
+        out.push(format!("{s} ({was} {m})"));
+    }
+    if let Some(p) = r.best_score {
+        let s = tr.s("app-win-best-score", "New best score");
+        out.push(format!("{s} ({was} {p})"));
+    }
+    if r.streak >= STREAK_MIN {
+        let s = tr.args("app-win-streak", &Args::new().with("n", r.streak));
+        let best = if r.best_streak {
+            tr.s("app-win-streak-best", ", your longest streak")
+        } else {
+            String::new()
+        };
+        out.push(format!("{s}{best}"));
+    }
+    if r.no_undo {
+        out.push(tr.s("app-win-no-undo", "Won without undo"));
+    }
+    out
 }
 
 /// `YYYY-MM-DD HH:MM` (UTC) of a unix time; empty for 0.
@@ -571,11 +654,20 @@ impl XmsolApp {
             "toolbar" => self.dialogs.toolbar = true,
             "win" => {
                 let b = &self.session.board;
-                self.dialogs.win = Some(WinInfo {
+                let info = WinInfo {
                     score: b.score().max(1234),
                     time: 312,
                     moves: 97,
-                });
+                    report: Some(WinReport {
+                        best_time: Some(347),
+                        streak: 5,
+                        best_streak: true,
+                        no_undo: true,
+                        total_wins: 5,
+                        ..WinReport::default()
+                    }),
+                };
+                self.open_win_prompt(info);
             }
             _ => {}
         }
@@ -624,6 +716,26 @@ impl XmsolApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn achievements_are_listed() {
+        let tr = Tr::new("en");
+        assert!(achievements(&tr, &WinReport::default()).is_empty());
+        let r = WinReport {
+            best_time: Some(125),
+            streak: 4,
+            no_undo: true,
+            ..WinReport::default()
+        };
+        assert_eq!(
+            achievements(&tr, &r),
+            [
+                "New best time (was 2:05)",
+                "4 wins in a row",
+                "Won without undo"
+            ]
+        );
+    }
 
     #[test]
     fn dates_are_formatted() {

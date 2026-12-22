@@ -45,6 +45,7 @@ fn setup(n: usize, canvas: [usize; 2], card: [u32; 2], seed: u32, flight: f32) -
         ),
         options: WinOptions {
             flight_seconds: flight,
+            ..WinOptions::default()
         },
     }
 }

@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use crate::session::ThemeMode;
+use crate::theme::{ItemKind, ThemeLibrary, ThemeSelection};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cli {
@@ -11,6 +12,12 @@ pub struct Cli {
     pub game: Option<String>,
     pub seed: Option<u32>,
     pub theme: Option<String>,
+    /// Card faces, card back and table background that replace the theme's own.
+    pub deck: Option<String>,
+    pub back: Option<String>,
+    pub background: Option<String>,
+    /// Print the names the options above take, and leave.
+    pub list_themes: bool,
     pub mode: Option<ThemeMode>,
     pub size: Option<(u32, u32)>,
     /// Open this dialog at start (for screenshots): select, number, player, rules, help, about,
@@ -74,6 +81,10 @@ impl Cli {
                     })
                 }
                 "--theme" => cli.theme = Some(value("--theme")?),
+                "--deck" => cli.deck = Some(value("--deck")?),
+                "--back" => cli.back = Some(value("--back")?),
+                "--background" => cli.background = Some(value("--background")?),
+                "--list-themes" => cli.list_themes = true,
                 "--mode" => {
                     cli.mode = Some(match value("--mode")?.as_str() {
                         "theme" => ThemeMode::Theme,
@@ -100,6 +111,70 @@ impl Cli {
         }
         Ok(cli)
     }
+
+    /// The look asked for on the command line, on top of `base`. An unknown name is an error
+    /// that lists the known ones.
+    pub fn selection(
+        &self,
+        lib: &ThemeLibrary,
+        base: ThemeSelection,
+    ) -> Result<ThemeSelection, String> {
+        let mut sel = base;
+        if let Some(t) = &self.theme {
+            let known = lib
+                .themes()
+                .iter()
+                .find(|k| k.id.eq_ignore_ascii_case(t) || k.name.eq_ignore_ascii_case(t));
+            let known = known.ok_or_else(|| {
+                let ids: Vec<&str> = lib.themes().iter().map(|k| k.id.as_str()).collect();
+                format!("unknown theme {t:?} (known: {})", ids.join(", "))
+            })?;
+            sel = ThemeSelection::with_theme(&known.id);
+        }
+        for (kind, option, name) in [
+            (ItemKind::Faces, "deck", &self.deck),
+            (ItemKind::Back, "back", &self.back),
+            (ItemKind::Background, "background", &self.background),
+        ] {
+            let Some(name) = name else { continue };
+            let items = lib.items(kind);
+            // by id or by the name in the menus; a theme's id also finds its first item
+            let found = items
+                .iter()
+                .find(|i| i.id.eq_ignore_ascii_case(name) || i.label.eq_ignore_ascii_case(name))
+                .or_else(|| {
+                    items.iter().find(|i| {
+                        i.id.split_once('/')
+                            .is_some_and(|(theme, _)| theme.eq_ignore_ascii_case(name))
+                    })
+                });
+            let found = found.ok_or_else(|| {
+                let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+                format!("unknown {option} {name:?} (known: {})", ids.join(", "))
+            })?;
+            sel.set_item(kind, Some(found.id.clone()));
+        }
+        Ok(sel)
+    }
+}
+
+/// What `--list-themes` prints.
+pub fn theme_list(lib: &ThemeLibrary) -> String {
+    let mut out = String::from("--theme (everything at once)\n");
+    for t in lib.themes() {
+        out += &format!("  {:<24}{}\n", t.id, t.name);
+    }
+    for (kind, title) in [
+        (ItemKind::Faces, "--deck"),
+        (ItemKind::Back, "--back"),
+        (ItemKind::Background, "--background"),
+    ] {
+        out += &format!("{title}\n");
+        for i in lib.items(kind) {
+            out += &format!("  {:<24}{}\n", i.id, i.label);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -135,6 +210,45 @@ mod tests {
         assert_eq!(c.size, Some((1280, 800)));
         assert_eq!(c.mode, Some(ThemeMode::Dark));
         assert_eq!(c.dialog.as_deref(), Some("stats"));
+    }
+
+    #[test]
+    fn decks_backs_and_backgrounds_can_be_mixed() {
+        let lib = ThemeLibrary::new(None);
+        let pick = |args: &[&str]| p(args).unwrap().selection(&lib, ThemeSelection::default());
+        assert_eq!(pick(&[]).unwrap(), ThemeSelection::default());
+        // every name in the list works, by id and by the name in the menus
+        for (kind, option) in [
+            (ItemKind::Faces, "--deck"),
+            (ItemKind::Back, "--back"),
+            (ItemKind::Background, "--background"),
+        ] {
+            assert!(lib.items(kind).len() > 1);
+            for i in lib.items(kind) {
+                assert_eq!(pick(&[option, &i.id]).unwrap().item(kind), Some(&*i.id));
+                let by_label = pick(&[option, &i.label.to_uppercase()]).unwrap();
+                assert!(by_label.item(kind).is_some(), "{}", i.label);
+            }
+            let e = pick(&[option, "nonsense"]).unwrap_err();
+            assert!(
+                e.contains("nonsense") && e.contains(&lib.items(kind)[0].id),
+                "{e}"
+            );
+        }
+        assert!(pick(&["--theme", "nonsense"]).is_err());
+        // a mix resolves without a complaint, and the theme keeps the rest
+        let mix = [
+            "--theme=classic",
+            "--deck=ace-white",
+            "--back=vector-dark",
+            "--background=vector-light",
+        ];
+        let sel = pick(&mix).unwrap();
+        assert_eq!((sel.theme.as_str(), &sel.cell), ("classic", &None));
+        assert!(lib.resolve(&sel).warnings.is_empty());
+        for i in lib.items(ItemKind::Background) {
+            assert!(theme_list(&lib).contains(&i.id));
+        }
     }
 
     #[test]

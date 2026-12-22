@@ -4,8 +4,9 @@
 use std::process::ExitCode;
 
 use xmsol_app::app::XmsolApp;
-use xmsol_app::cli::Cli;
+use xmsol_app::cli::{Cli, theme_list};
 use xmsol_app::session::{Paths, Session};
+use xmsol_app::theme::{ThemeLibrary, ThemeSelection, default_user_root};
 
 /// A GUI-subsystem exe has no console; when started from a terminal, attach to the parent's so
 /// `--screenshot` errors and usage text are visible (redirected handles are inherited anyway).
@@ -42,7 +43,7 @@ fn main() -> ExitCode {
             eprintln!("xmsol-app: {e}");
             eprintln!(
                 "usage: xmsol-app [--screenshot FILE.png] [--game NAME] [--seed N] [--theme ID] \
-                 [--mode theme|system|light|dark] [--size WxH] [--win-demo ID [--win-at SECONDS]] (demo game: Black Spider unless --game)"
+                 [--deck ID] [--back ID] [--background ID] [--list-themes] [--mode theme|system|light|dark] [--size WxH] [--win-demo ID [--win-at SECONDS]] (demo game: Black Spider unless --game)"
             );
             return ExitCode::from(2);
         }
@@ -55,11 +56,25 @@ fn main() -> ExitCode {
     // Screenshots and win-animation demos must not depend on (or touch) the user's settings,
     // profile or unfinished game.
     let throwaway = screenshot || cli.win_demo.is_some();
-    let paths = if throwaway {
+    let mut paths = if throwaway {
         Paths::in_dir(&std::env::temp_dir().join(format!("xmsol-shot-{}", std::process::id())))
     } else {
         Paths::system()
     };
+    if throwaway && !screenshot {
+        // a demo may show the user's own decks and backgrounds; they are only read
+        paths.user_root = default_user_root();
+    }
+    let lib = ThemeLibrary::new(paths.user_root.clone());
+    if cli.list_themes {
+        print!("{}", theme_list(&lib));
+        return ExitCode::SUCCESS;
+    }
+    if let Err(e) = cli.selection(&lib, ThemeSelection::default()) {
+        eprintln!("xmsol-app: {e}");
+        return ExitCode::from(2);
+    }
+    drop(lib);
     let session = Session::open(paths, !throwaway);
 
     let s = &session.settings.window;

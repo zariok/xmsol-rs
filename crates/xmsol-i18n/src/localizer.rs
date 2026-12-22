@@ -9,12 +9,17 @@ use crate::{FALLBACK_LOCALE, id_to_key};
 
 macro_rules! bundled {
     ($($loc:literal),* $(,)?) => {
-        &[$(($loc, include_str!(concat!("../../../assets/i18n/", $loc, "/xmsol.ftl")))),*]
+        &[$((
+            $loc,
+            include_str!(concat!("../../../assets/i18n/", $loc, "/xmsol.ftl")),
+            include_str!(concat!("../../../assets/i18n/", $loc, "/app.ftl")),
+        )),*]
     };
 }
 
-/// Catalogues compiled into the binary: `(locale, ftl source)`.
-pub const BUNDLED: &[(&str, &str)] = bundled!(
+/// Catalogues compiled into the binary: `(locale, xmsol.ftl, app.ftl)`. The first is generated
+/// from the original's language files, the second holds the strings the port added.
+pub const BUNDLED: &[(&str, &str, &str)] = bundled!(
     "en", "be", "ca", "cs", "de", "es", "fr", "it", "pl", "ru", "sr-Latn", "sv"
 );
 
@@ -223,17 +228,18 @@ impl Localizer {
 
     /// All bundled languages, current language English.
     pub fn bundled() -> Self {
-        Self::from_sources(BUNDLED.iter().map(|(l, s)| {
-            let src = match BUNDLED_GUIDES.iter().find(|g| g.0 == *l) {
-                Some((_, g)) => format!("{s}\n{g}").into(),
-                None => (*s).into(),
-            };
-            (l.to_string(), src)
+        Self::from_sources(BUNDLED.iter().map(|(l, s, app)| {
+            let guide = BUNDLED_GUIDES
+                .iter()
+                .find(|g| g.0 == *l)
+                .map_or("", |g| g.1);
+            (l.to_string(), format!("{s}\n{app}\n{guide}").into())
         }))
         .expect("bundled catalogues are valid (checked by tests)")
     }
 
-    /// Load every `<dir>/<locale>/xmsol.ftl`.  `en` is required.
+    /// Load every `<dir>/<locale>/xmsol.ftl`, with the `app.ftl` and `guide.ftl` beside it if
+    /// there.  `en` is required.
     pub fn from_dir(dir: &Path) -> Result<Self, I18nError> {
         let ioerr = |p: &Path, source| I18nError::Io {
             path: p.display().to_string(),
@@ -246,10 +252,13 @@ impl Localizer {
             if file.is_file() {
                 let loc = e.file_name().to_string_lossy().into_owned();
                 let mut src = std::fs::read_to_string(&file).map_err(|e| ioerr(&file, e))?;
-                let guide = e.path().join("guide.ftl");
-                if guide.is_file() {
-                    src.push('\n');
-                    src.push_str(&std::fs::read_to_string(&guide).map_err(|e| ioerr(&guide, e))?);
+                for extra in ["app.ftl", "guide.ftl"].map(|f| e.path().join(f)) {
+                    if extra.is_file() {
+                        src.push('\n');
+                        src.push_str(
+                            &std::fs::read_to_string(&extra).map_err(|e| ioerr(&extra, e))?,
+                        );
+                    }
                 }
                 sources.push((loc, src.into()));
             }

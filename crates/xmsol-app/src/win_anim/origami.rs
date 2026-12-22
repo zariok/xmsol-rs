@@ -148,19 +148,19 @@ pub fn creases() -> Vec<(PanelId, PanelId, [f32; 2], [f32; 2])> {
     out
 }
 
-fn flat(uv: [f32; 2], size: [f32; 2]) -> V3 {
+pub(super) fn flat(uv: [f32; 2], size: [f32; 2]) -> V3 {
     [(uv[0] - 0.5) * size[0], (uv[1] - 0.5) * size[1], 0.0]
 }
 
-fn sub(a: V3, b: V3) -> V3 {
+pub fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn add(a: V3, b: V3) -> V3 {
+pub fn add(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-fn scale(a: V3, s: f32) -> V3 {
+pub fn scale(a: V3, s: f32) -> V3 {
     [a[0] * s, a[1] * s, a[2] * s]
 }
 
@@ -183,7 +183,14 @@ pub fn normalize(a: V3) -> V3 {
 
 /// Rotate `p` by `angle` about the crease from `a` to `b` (flat card positions), turned so that
 /// a positive angle lifts the side of the crease where `side` lies toward the viewer.
-fn fold(p: V3, a: [f32; 2], b: [f32; 2], side: [f32; 2], angle: f32, size: [f32; 2]) -> V3 {
+pub(super) fn fold(
+    p: V3,
+    a: [f32; 2],
+    b: [f32; 2],
+    side: [f32; 2],
+    angle: f32,
+    size: [f32; 2],
+) -> V3 {
     if angle == 0.0 {
         return p;
     }

@@ -84,7 +84,10 @@ impl XmsolApp {
                                 keys = true;
                             }
                             if ui
-                                .button(tr.s("app-customize-toolbar", "Customize toolbar..."))
+                                .button(format!(
+                                    "{}...",
+                                    tr.s("app-customize-toolbar", "Customize toolbar")
+                                ))
                                 .clicked()
                             {
                                 toolbar = true;
@@ -202,9 +205,16 @@ impl XmsolApp {
                         if let Some(text) = about {
                             ui.add(egui::Label::new(RichText::new(text).weak()).wrap());
                         }
-                        if matches!(s.win_animation.as_str(), "butterflies" | "random") {
+                        ui.checkbox(
+                            &mut s.win_scale_show,
+                            tr.s("app-win-scale", "Longer shows for special wins"),
+                        );
+                        if matches!(
+                            s.win_animation.as_str(),
+                            "butterflies" | "cranes" | "planes" | "random"
+                        ) {
                             ui.horizontal(|ui| {
-                                ui.label(tr.s("app-win-flight-time", "Butterfly flight time:"));
+                                ui.label(tr.s("app-win-flight-time", "Flight time:"));
                                 ui.add(
                                     egui::Slider::new(
                                         &mut s.win_flight_seconds,

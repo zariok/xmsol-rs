@@ -11,6 +11,7 @@ use egui::{Color32, Mesh, Painter, Pos2, Shape, Stroke, pos2, vec2};
 
 use super::atlas::Atlas;
 use super::origami::{self, Folds, Panel, PanelId, Part, V3};
+use super::soft_shadow::SoftShadow;
 use super::{AnimState, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
 
 pub const INFO: WinAnimInfo = WinAnimInfo {
@@ -65,8 +66,8 @@ const FLAP_HZ: (f32, f32) = (3.5, 5.0);
 const FLAP_SWING: f32 = 0.8;
 /// Direction the shadows fall, per unit of height.
 const SHADOW_DIR: [f32; 2] = [0.35, 0.55];
-/// Darkest shadow (alpha).
-const SHADOW_ALPHA: f32 = 55.0;
+/// Darkest shadow (0 to 1).
+const SHADOW: f32 = 0.34;
 /// Forward tilt of a flying butterfly (head away from the viewer), radians.
 const FLIGHT_PITCH: f32 = 0.3;
 /// Extra tilt at the middle of the fold, so the folding reads in 3D.
@@ -128,6 +129,7 @@ pub struct Butterflies {
     flight_scale: f32,
     state: Option<AnimState>,
     atlas: Option<Atlas>,
+    shadows: SoftShadow,
     tris: Vec<(PanelId, [[f32; 2]; 3])>,
 }
 
@@ -556,7 +558,9 @@ impl WinAnimation for Butterflies {
             .collect();
         live.sort_by(|a, b| a.alt.total_cmp(&b.alt));
 
-        let mut shadows = Mesh::default();
+        let canvas = [setup.canvas_px[0] as f32, setup.canvas_px[1] as f32];
+        let shadows = &mut self.shadows;
+        shadows.begin(canvas, card[0].min(card[1]) / 26.0);
         let mut paper = Mesh::with_texture(atlas.tex.id());
         let mut bodies: Vec<Shape> = Vec::new();
         let mut tris: Vec<(u8, f32, [Vertex; 3])> = Vec::new();
@@ -584,7 +588,7 @@ impl WinAnimation for Butterflies {
                 let k = eye / (eye - w[2].min(eye * 0.8));
                 [b.pos[0] + w[0] * k, b.pos[1] + w[1] * k]
             };
-            let shadow_a = (SHADOW_ALPHA * (b.alt / (ALT_CH.0 * card[1])).clamp(0.0, 1.0)) as u8;
+            let dark = SHADOW * (b.alt / (ALT_CH.0 * card[1])).clamp(0.0, 1.0);
             let face = atlas.cards[b.card];
             let back = atlas.back;
             tris.clear();
@@ -624,23 +628,15 @@ impl WinAnimation for Butterflies {
                     }
                 });
                 tris.push((layer(id, facing), w[0][2] + w[1][2] + w[2][2], verts));
-                if shadow_a > 0
-                    && id.part != Part::HeadFlap
-                    && id.part != Part::TailFlap
-                    && id.part != Part::HemFlap
-                {
-                    let base = shadows.vertices.len() as u32;
-                    for p in w {
+                if dark > 0.0 {
+                    let on = w.map(|p| {
                         let h = p[2].max(0.0);
-                        shadows.colored_vertex(
-                            to_pt(
-                                b.pos[0] + p[0] + SHADOW_DIR[0] * h,
-                                b.pos[1] + p[1] + SHADOW_DIR[1] * h,
-                            ),
-                            Color32::from_black_alpha(shadow_a),
-                        );
-                    }
-                    shadows.add_triangle(base, base + 1, base + 2);
+                        [
+                            b.pos[0] + p[0] + SHADOW_DIR[0] * h,
+                            b.pos[1] + p[1] + SHADOW_DIR[1] * h,
+                        ]
+                    });
+                    shadows.triangle(on, dark);
                 }
             }
             // the parts in order; within a layer, the farther triangles first
@@ -696,7 +692,7 @@ impl WinAnimation for Butterflies {
                 painter.extend(bodies.drain(..));
             }
         }
-        painter.set(shadow_slot, Shape::mesh(shadows));
+        painter.set(shadow_slot, shadows.shape(env));
         painter.add(Shape::mesh(paper));
     }
 }

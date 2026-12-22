@@ -197,9 +197,11 @@ pub struct Settings {
     pub toolbar: Option<Vec<String>>,
     /// Animation played when a game is won: `random`, `none` or an animation id.
     pub win_animation: String,
-    /// How long the origami butterflies flutter around before flying off, in seconds
+    /// How long the butterflies, cranes and planes fly around before flying off, in seconds
     /// ([`WIN_FLIGHT_SECONDS_RANGE`]).
     pub win_flight_seconds: u32,
+    /// Special wins (records, no undo, hard games) get a longer show.
+    pub win_scale_show: bool,
     /// Unfinished game to resume at startup, if any.
     pub last_game: Option<LastGame>,
 }
@@ -229,6 +231,7 @@ impl Default for Settings {
             toolbar: None,
             win_animation: "random".to_string(),
             win_flight_seconds: WIN_FLIGHT_SECONDS_DEFAULT,
+            win_scale_show: true,
             last_game: None,
         }
     }

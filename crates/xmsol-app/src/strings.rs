@@ -47,6 +47,11 @@ impl Tr {
         }
     }
 
+    /// An added string (`app.ftl`) with arguments.
+    pub fn args(&self, key: &str, args: &Args) -> String {
+        self.loc.tr_args(key, args)
+    }
+
     /// A message of the readable rules (`guide.ftl`): in the selected language if it has
     /// those messages, else all in English, so a sentence never mixes two languages.
     pub fn guide(&self, key: &str, args: &Args) -> String {

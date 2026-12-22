@@ -9,19 +9,30 @@
 //! [`WIN_ANIMATIONS`]. The `win_animation` setting is `random`, `none` or an animation id.
 
 pub mod atlas;
+pub mod burst;
 pub mod butterfly;
 pub mod canvas;
 pub mod card_bitmap;
 pub mod cascade;
+pub mod cranes;
+pub mod dominoes;
 pub mod fireworks;
+pub mod galaxy;
+pub mod house;
 pub mod leaves;
+pub mod magician;
 pub mod origami;
+pub mod paper;
+pub mod planes;
+pub mod scene;
+pub mod soft_shadow;
 
 use std::sync::Arc;
 
 use egui::{Context, Painter, Pos2, Vec2};
 use xmsol_core::Board;
 use xmsol_core::rules::legacy::c::CELL_FOUNDATION;
+use xmsol_store::WinGrade;
 
 use crate::board_view::Geometry;
 use crate::display::Display;
@@ -69,23 +80,39 @@ pub struct WinSetup {
 /// User choices that animations may use.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WinOptions {
-    /// How long the butterflies fly around before leaving, in seconds.
+    /// How long butterflies, cranes and planes fly around before leaving, in seconds.
     pub flight_seconds: f32,
+    /// How long the show runs relative to its normal length (grand wins run longer).
+    pub length: f32,
 }
 
 impl Default for WinOptions {
     fn default() -> Self {
         WinOptions {
             flight_seconds: xmsol_store::WIN_FLIGHT_SECONDS_DEFAULT as f32,
+            length: 1.0,
         }
     }
 }
 
 impl WinOptions {
+    /// Adjust the length of the show to the win: ordinary wins get a short one, grand wins a
+    /// long one. The chosen flight time is never cut.
+    pub fn graded(mut self, grade: WinGrade) -> WinOptions {
+        self.length = match grade {
+            WinGrade::Ordinary => 0.8,
+            WinGrade::Good => 1.0,
+            WinGrade::Grand => 1.4,
+        };
+        self.flight_seconds *= self.length.max(1.0);
+        self
+    }
+
     pub fn from_settings(s: &xmsol_store::Settings) -> WinOptions {
         let r = xmsol_store::WIN_FLIGHT_SECONDS_RANGE;
         WinOptions {
             flight_seconds: s.win_flight_seconds.clamp(*r.start(), *r.end()) as f32,
+            length: 1.0,
         }
     }
 }
@@ -124,6 +151,12 @@ pub static WIN_ANIMATIONS: &[WinAnimInfo] = &[
     butterfly::INFO,
     fireworks::INFO,
     leaves::INFO,
+    dominoes::INFO,
+    house::INFO,
+    magician::INFO,
+    galaxy::INFO,
+    cranes::INFO,
+    planes::INFO,
 ];
 
 pub fn find(id: &str) -> Option<&'static WinAnimInfo> {
@@ -131,7 +164,7 @@ pub fn find(id: &str) -> Option<&'static WinAnimInfo> {
 }
 
 /// The animation for the `win_animation` setting. `none` gives `None`; `random` (and an unknown
-/// id) picks with the seeded generator.
+/// id) picks one with the seeded generator.
 pub fn choose(setting: &str, seed: u32) -> Option<&'static WinAnimInfo> {
     match setting {
         "none" => None,
@@ -449,6 +482,27 @@ mod tests {
             assert!(!a.name.is_empty() && !a.description.is_empty());
             assert_eq!((a.make)().id(), a.id);
         }
+    }
+
+    #[test]
+    fn every_animation_is_drawn_at_random_from_the_first_win() {
+        for a in WIN_ANIMATIONS {
+            assert!(
+                (0..500).any(|seed| choose("random", seed).unwrap().id == a.id),
+                "{} never plays",
+                a.id
+            );
+        }
+    }
+
+    #[test]
+    fn grand_wins_run_longer_and_never_cut_the_flight_time() {
+        let o = WinOptions::default();
+        let g = |g| o.graded(g);
+        assert!(g(WinGrade::Ordinary).length < g(WinGrade::Good).length);
+        assert!(g(WinGrade::Good).length < g(WinGrade::Grand).length);
+        assert_eq!(g(WinGrade::Ordinary).flight_seconds, o.flight_seconds);
+        assert!(g(WinGrade::Grand).flight_seconds > o.flight_seconds);
     }
 
     #[test]
