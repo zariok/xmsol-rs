@@ -1,12 +1,15 @@
-//! The bouncing card cascade: cards leave the foundations one at a time, fall, bounce along the
+//! The bouncing card cascade: cards leave the foundations one by one, fall, bounce along the
 //! bottom of the board and fly off the side, leaving a trail of stamped copies behind them.
-//! A card that reaches a side edge while it is in the upper third of the board bounces back
-//! the other way instead; lower down it leaves the screen.
+//! They are launched evenly so that the last one leaves after about [`PLAY_TIME`], the closer
+//! together the more cards there are; when the board is empty the next one goes at once.
+//! A card makes at least one whole arch between two bounces off the floor: if it reaches a side
+//! edge before that it bounces back, otherwise it leaves the screen there. Its bounces
+//! get lower, but never lower than [`MIN_BOUNCE_CH`].
 
 use egui::{Color32, Painter, Rect, pos2, vec2};
 
 use super::canvas::TrailCanvas;
-use super::{AnimState, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
+use super::{AnimState, FIXED_DT, PaintEnv, Rng, WinAnimInfo, WinAnimation, WinSetup};
 
 pub const INFO: WinAnimInfo = WinAnimInfo {
     id: "cascade",
@@ -22,39 +25,30 @@ fn make() -> Box<dyn WinAnimation> {
     Box::new(Cascade::default())
 }
 
-/// How many cards may be in flight at once; the next one is launched when fewer are.
-/// `1` is the classic "next card when the previous has left".
-pub const MAX_ACTIVE: usize = 1;
-/// Minimum seconds between two launches.
-pub const LAUNCH_GAP: f32 = 0.0;
-/// Minimum safety cap for the whole animation, in seconds.
-pub const TOTAL_CAP: f32 = 90.0;
-/// Safety allowance per card, in seconds: well above a card's usual time on screen (about
-/// 1.5–3 s, longer when it bounces back off a side), so the cap only stops a runaway animation
-/// and two- and four-deck games still launch every card.
-const SECONDS_PER_CARD_CAP: f32 = 4.0;
-
-/// Seconds after which an `n`-card cascade is ended regardless.
-pub fn total_cap(n: usize) -> f32 {
-    TOTAL_CAP.max(SECONDS_PER_CARD_CAP * n as f32)
-}
-/// A single card that has not left after this many seconds is removed.
+/// How long the whole cascade aims to last, in seconds, however many cards there are.
+pub const PLAY_TIME: f32 = 60.0;
+/// A single card that has not left after this many seconds is removed, or after this many of the
+/// slowest trips across the board if that is longer: a safety net only.
 const CARD_CAP: f32 = 12.0;
+const CARD_CAP_TRIPS: f32 = 5.0;
 /// Seconds between two stamps of a flying card.
-const STAMP_DT: f32 = 1.0 / 75.0;
+const STAMP_DT: f32 = 1.0 / 60.0;
+// The motion is that of the classic cascade: cards of 71x96 pixels at 60 frames a second, with
+// a gravity of 0.98 pixels per frame, 2 to 6 pixels sideways and up to 16 upward.
 /// Gravity in card heights per second squared.
-const GRAVITY_CH: f32 = 16.0;
-/// Horizontal speed range in card widths per second.
-const VX_CW: (f32, f32) = (6.0, 13.0);
+pub const GRAVITY_CH: f32 = 0.98 * 3600.0 / 96.0;
+/// Horizontal launch speed range in card widths per second.
+pub const VX_CW: (f32, f32) = (2.0 * 60.0 / 71.0, 6.0 * 60.0 / 71.0);
 /// Largest initial upward speed in card heights per second.
-const VY0_CH: f32 = 3.0;
-/// Bounce restitution range.
-const RESTITUTION: (f32, f32) = (0.75, 0.85);
-/// A bounce slower than this (card heights per second) is replaced by a push.
-const MIN_BOUNCE_CH: f32 = 1.5;
-/// A card whose centre is above this fraction of the board height when it reaches a side edge
-/// bounces back; below it, the card flies off the screen.
-pub const SIDE_BOUNCE_ZONE: f32 = 1.0 / 3.0;
+const VY0_CH: f32 = 16.0 * 60.0 / 96.0;
+/// Share of its speed a card keeps when it bounces off the floor.
+const RESTITUTION: f32 = 0.85;
+/// No bounce off the floor is lower than this many card heights, so that a card keeps hopping
+/// instead of sliding along the floor.
+pub const MIN_BOUNCE_CH: f32 = 0.5;
+/// Every card bounces off the floor at least this many times before it may leave: two make a
+/// whole arch.
+pub const MIN_FLOOR_BOUNCES: u32 = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Flyer {
@@ -63,20 +57,53 @@ pub struct Flyer {
     pub y: f32,
     pub vx: f32,
     pub vy: f32,
-    pub restitution: f32,
     pub age: f32,
+    /// How often it has bounced off the floor.
+    pub floor_bounces: u32,
     stamp: f32,
+}
+
+impl Flyer {
+    /// One step of the flight over a board of `size` with cards of `card`; `false` once it left.
+    fn step(&mut self, dt: f32, size: [f32; 2], card: [f32; 2]) -> bool {
+        let ([w, h], [cw, ch]) = (size, card);
+        self.age += dt;
+        self.vy += GRAVITY_CH * ch * dt;
+        self.y += self.vy * dt;
+        self.x += self.vx * dt;
+        if self.y + ch >= h {
+            self.y = h - ch;
+            let least = (2.0 * GRAVITY_CH * MIN_BOUNCE_CH).sqrt() * ch;
+            self.vy = -(self.vy * RESTITUTION).max(least);
+            self.floor_bounces += 1;
+        }
+        // side edges: it only bounces back while its arch is still to come
+        if self.floor_bounces < MIN_FLOOR_BOUNCES {
+            if self.vx < 0.0 && self.x <= 0.0 {
+                self.x = -self.x;
+                self.vx = -self.vx;
+            } else if self.vx > 0.0 && self.x + cw >= w {
+                self.x = 2.0 * (w - cw) - self.x;
+                self.vx = -self.vx;
+            }
+        }
+        self.x < w && self.x + cw > 0.0
+    }
 }
 
 #[derive(Default)]
 pub struct Cascade {
     setup: Option<WinSetup>,
     canvas: Option<TrailCanvas>,
-    rng: Option<Rng>,
+    /// All cards as they are launched.
+    flights: Vec<Flyer>,
+    /// Seconds between two launches.
+    gap: f32,
     next: usize,
     active: Vec<Flyer>,
+    /// When the next card is due.
+    due: f32,
     time: f32,
-    last_launch: f32,
     state: Option<AnimState>,
 }
 
@@ -94,31 +121,56 @@ impl Cascade {
         self.canvas.as_mut()
     }
 
-    fn launch(&mut self) {
-        let (Some(setup), Some(rng)) = (&self.setup, &mut self.rng) else {
+    /// Longest time one card may take, in seconds.
+    fn card_cap(&self) -> f32 {
+        let trip = self.setup.as_ref().map_or(0.0, |s| {
+            (s.canvas_px[0] as f32 / s.card_px[0] as f32 + 1.0) / VX_CW.0
+        });
+        CARD_CAP.max(CARD_CAP_TRIPS * trip)
+    }
+
+    /// Seconds after which the cascade is ended regardless; enough for every card.
+    pub fn cap(&self) -> f32 {
+        PLAY_TIME + self.card_cap()
+    }
+
+    /// How each card is launched, and the time between two launches with which the last of them
+    /// has left after [`PLAY_TIME`]: found by flying them all once.
+    fn plan(&mut self) {
+        let Some(setup) = &self.setup else {
             return;
         };
-        let card = &setup.cards[self.next];
-        let [cw, ch] = [setup.card_px[0] as f32, setup.card_px[1] as f32];
-        let w = setup.canvas_px[0] as f32;
-        let (x, y) = (card.pos_px[0], card.pos_px[1]);
-        let away = if x + cw / 2.0 < w / 2.0 { -1.0 } else { 1.0 };
-        let dir = if rng.unit() < 0.65 { away } else { -away };
-        let vx = dir * rng.range(VX_CW.0, VX_CW.1) * cw;
-        let vy = -rng.range(0.0, VY0_CH) * ch;
-        let restitution = rng.range(RESTITUTION.0, RESTITUTION.1);
-        self.active.push(Flyer {
-            card: self.next,
-            x,
-            y,
-            vx,
-            vy,
-            restitution,
-            age: 0.0,
-            stamp: STAMP_DT,
-        });
-        self.next += 1;
-        self.last_launch = self.time;
+        let mut rng = Rng::new(u64::from(setup.seed));
+        let card = setup.card_px.map(|c| c as f32);
+        let size = setup.canvas_px.map(|c| c as f32);
+        let cap = self.card_cap();
+        self.flights.clear();
+        self.gap = f32::MAX;
+        for (i, c) in setup.cards.iter().enumerate() {
+            let [x, y] = c.pos_px;
+            let away = if x + card[0] / 2.0 < size[0] / 2.0 {
+                -1.0
+            } else {
+                1.0
+            };
+            let dir = if rng.unit() < 0.65 { away } else { -away };
+            let flight = Flyer {
+                card: i,
+                x,
+                y,
+                vx: dir * rng.range(VX_CW.0, VX_CW.1) * card[0],
+                vy: -rng.range(0.0, VY0_CH) * card[1],
+                age: 0.0,
+                floor_bounces: 0,
+                stamp: STAMP_DT,
+            };
+            let mut f = flight;
+            while f.step(FIXED_DT, size, card) && f.age <= cap {}
+            if i > 0 {
+                self.gap = self.gap.min((PLAY_TIME - f.age).max(0.0) / i as f32);
+            }
+            self.flights.push(flight);
+        }
     }
 }
 
@@ -129,12 +181,12 @@ impl WinAnimation for Cascade {
 
     fn start(&mut self, setup: WinSetup) {
         self.canvas = Some(TrailCanvas::new(setup.canvas_px));
-        self.rng = Some(Rng::new(u64::from(setup.seed)));
         self.setup = Some(setup);
+        self.plan();
         self.next = 0;
         self.active.clear();
         self.time = 0.0;
-        self.last_launch = f32::NEG_INFINITY;
+        self.due = 0.0;
         self.state = Some(AnimState::Running);
     }
 
@@ -150,40 +202,18 @@ impl WinAnimation for Cascade {
         let [w, h] = [setup.canvas_px[0] as f32, setup.canvas_px[1] as f32];
         self.time += dt;
 
-        while self.next < n
-            && self.active.len() < MAX_ACTIVE
-            && self.time - self.last_launch >= LAUNCH_GAP
-        {
-            self.launch();
+        if self.next < n && (self.active.is_empty() || self.time >= self.due) {
+            self.active.push(self.flights[self.next]);
+            self.next += 1;
+            // counted from when it was due, so that rounding to steps does not add up
+            self.due = self.due.min(self.time) + self.gap;
         }
 
-        let g = GRAVITY_CH * ch;
+        let (card_cap, cap) = (self.card_cap(), self.cap());
         let setup = self.setup.as_ref().expect("started");
         let canvas = self.canvas.as_mut().expect("started");
-        let rng = self.rng.as_mut().expect("started");
         self.active.retain_mut(|f| {
-            f.age += dt;
-            f.vy += g * dt;
-            f.y += f.vy * dt;
-            f.x += f.vx * dt;
-            if f.y + ch >= h {
-                f.y = h - ch;
-                f.vy = -f.vy * f.restitution;
-                if f.vy.abs() < MIN_BOUNCE_CH * ch {
-                    // it would stop bouncing: give it a push so it keeps going
-                    f.vy = -rng.range(3.0, 5.0) * ch;
-                }
-            }
-            // side edges: in the upper third the card bounces back the other way
-            if f.y + ch / 2.0 < h * SIDE_BOUNCE_ZONE {
-                if f.vx < 0.0 && f.x <= 0.0 {
-                    f.x = -f.x;
-                    f.vx = -f.vx;
-                } else if f.vx > 0.0 && f.x + cw >= w {
-                    f.x = 2.0 * (w - cw) - f.x;
-                    f.vx = -f.vx;
-                }
-            }
+            let here = f.step(dt, [w, h], [cw, ch]);
             f.stamp += dt;
             if f.stamp >= STAMP_DT {
                 f.stamp -= STAMP_DT;
@@ -193,11 +223,10 @@ impl WinAnimation for Cascade {
                     f.y.round() as i32,
                 );
             }
-            let gone = f.x >= w || f.x + cw <= 0.0 || f.age > CARD_CAP;
-            !gone
+            here && f.age <= card_cap
         });
 
-        if (self.next >= n && self.active.is_empty()) || self.time >= total_cap(n) {
+        if (self.next >= n && self.active.is_empty()) || self.time >= cap {
             self.active.clear();
             self.state = Some(AnimState::Finished);
         }

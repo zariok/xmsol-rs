@@ -6,8 +6,9 @@ use super::card_bitmap::CardBitmap;
 
 pub struct TrailCanvas {
     image: ColorImage,
-    /// Pixels changed since the last upload: `[x0, y0, x1, y1)`.
-    dirty: Option<[usize; 4]>,
+    /// Areas changed since the last upload: `[x0, y0, x1, y1)`. Cards far apart keep an area
+    /// each, so that the board between them is not sent again.
+    dirty: Vec<[usize; 4]>,
     tex: Option<TextureHandle>,
     /// Pixels uploaded in the last [`TrailCanvas::upload`] (for measurements).
     pub last_upload_px: usize,
@@ -17,7 +18,7 @@ impl TrailCanvas {
     pub fn new(size: [usize; 2]) -> TrailCanvas {
         TrailCanvas {
             image: ColorImage::filled(size, Color32::TRANSPARENT),
-            dirty: None,
+            dirty: Vec::new(),
             tex: None,
             last_upload_px: 0,
         }
@@ -51,10 +52,11 @@ impl TrailCanvas {
                 *d = over(*s, *d);
             }
         }
-        self.dirty = Some(match self.dirty {
-            None => [x0, y0, x1, y1],
-            Some([a, b, c, e]) => [a.min(x0), b.min(y0), c.max(x1), e.max(y1)],
-        });
+        let near = |d: &&mut [usize; 4]| x0 <= d[2] && d[0] <= x1 && y0 <= d[3] && d[1] <= y1;
+        match self.dirty.iter_mut().find(near) {
+            Some(d) => *d = [d[0].min(x0), d[1].min(y0), d[2].max(x1), d[3].max(y1)],
+            None => self.dirty.push([x0, y0, x1, y1]),
+        }
     }
 
     /// Send what changed to the GPU and return the texture.
@@ -65,19 +67,19 @@ impl TrailCanvas {
             None => {
                 let t = ctx.load_texture("xmsol-win-trail", self.image.clone(), opts);
                 self.last_upload_px = self.image.pixels().len();
-                self.dirty = None;
+                self.dirty.clear();
                 let id = t.id();
                 self.tex = Some(t);
                 id
             }
             Some(t) => {
-                if let Some([x0, y0, x1, y1]) = self.dirty.take() {
+                for [x0, y0, x1, y1] in self.dirty.drain(..) {
                     let w = self.image.resolution()[0];
                     let mut pixels = Vec::with_capacity((x1 - x0) * (y1 - y0));
                     for y in y0..y1 {
                         pixels.extend_from_slice(&self.image.pixels()[y * w + x0..y * w + x1]);
                     }
-                    self.last_upload_px = pixels.len();
+                    self.last_upload_px += pixels.len();
                     t.set_partial([x0, y0], ColorImage::new([x1 - x0, y1 - y0], pixels), opts);
                 }
                 t.id()
