@@ -504,8 +504,23 @@ impl XmsolApp {
                     ui.add_space(4.0);
                     ui.label(tr.s("app-deal-again", "Deal again?"));
                 });
+                ui.add_space(4.0);
+                let (deal, other) = (clean_label(&tr.id(202)), clean_label(&tr.id(203)));
                 ui.horizontal(|ui| {
-                    let b = ui.button(clean_label(&tr.id(202)));
+                    // the two in the middle of the row
+                    let space = ui.spacing();
+                    let (pad, gap) = (space.button_padding.x, space.item_spacing.x);
+                    let font = egui::TextStyle::Button.resolve(ui.style());
+                    let wide = |text: &str| {
+                        let color = egui::Color32::WHITE;
+                        let text = ui
+                            .painter()
+                            .layout_no_wrap(text.into(), font.clone(), color);
+                        text.size().x + 2.0 * pad
+                    };
+                    let row = wide(&deal) + gap + wide(&other);
+                    ui.add_space(((ui.available_width() - row) / 2.0).max(0.0));
+                    let b = ui.button(deal);
                     // Tab may move on to the other buttons
                     if ui.memory(|m| m.focused().is_none()) {
                         b.request_focus();
@@ -513,15 +528,13 @@ impl XmsolApp {
                     if b.clicked() || (enter && b.has_focus()) {
                         new_game = true;
                     }
-                    if ui.button(clean_label(&tr.id(203))).clicked() {
+                    if ui.button(other).clicked() {
                         select = true;
                     }
-                    if ui.button(tr.s("app-close", "Close")).clicked() {
-                        close = true;
-                    }
                 });
-                if can_replay {
-                    ui.horizontal(|ui| {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if can_replay {
                         if let Some(a) = last
                             && ui.button(tr.s("app-win-again", "Watch again")).clicked()
                         {
@@ -535,8 +548,13 @@ impl XmsolApp {
                                 }
                             }
                         });
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(tr.s("app-close", "Close")).clicked() {
+                            close = true;
+                        }
                     });
-                }
+                });
             });
         if let Some(id) = play {
             self.replay_win(ctx, id);
